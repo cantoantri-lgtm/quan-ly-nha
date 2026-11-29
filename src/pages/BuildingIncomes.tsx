@@ -5,6 +5,7 @@ import { useSession } from "../lib/session";
 import { ddmmyyyy, monthRange, rangeLabel, todayVN, type DateRange } from "../lib/dates";
 import { parseMoney, vnd } from "../lib/money";
 import { Combo, Empty, Sheet, TopBar } from "../components/ui";
+import "../office.css";
 import { HANDOVER_LABEL, INC_COLS, INCOME_METHOD, OTHER_INCOME_CATS, otherIncomeOptions, saveIncome,
   type Handover, type IncomeMethod, type OtherIncome } from "../lib/income";
 
@@ -26,6 +27,7 @@ export default function BuildingIncomes({ buildingId, embedded, range }: { build
   const [rows, setRows] = useState<OtherIncome[] | null>(null);
   const [f, setF] = useState<Filter>("all");
   const [edit, setEdit] = useState<OtherIncome | null | "new">(null);
+  const [view, setView] = useState<OtherIncome | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const name = (u: string | null) => (u ? people.find((p: { id: string }) => p.id === u)?.full_name ?? "—" : "—");
 
@@ -78,41 +80,63 @@ export default function BuildingIncomes({ buildingId, embedded, range }: { build
         <div className="chips" role="group" aria-label="Lọc theo nộp tiền">
           {FILTERS.map(([k, t]) => <button key={k} className="chip" aria-pressed={f === k} onClick={() => setF(k)}>{t}</button>)}
         </div>
-        {rows === null ? <div className="loading">Đang tải…</div> : shown.length === 0 ? <Empty title="Chưa có khoản thu khác nào." /> : shown.map((x) => {
-          const mine = x.received_by === profile?.id;
-          const canEdit = payer || (mine && x.handover_status === "chua_nop");
-          const pickable = payer && x.handover_status === "chua_nop";
-          return (
-            <div key={x.id} className="card stack" style={{ padding: 12, gap: 4 }}>
-              <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8 }}>
-                {pickable ? (
-                  <label className="row" style={{ gap: 8, flexWrap: "nowrap", minWidth: 0 }}>
-                    <input type="checkbox" checked={picked.includes(x.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, x.id] : picked.filter((p) => p !== x.id))} aria-label={`Chọn ${x.category} ${vnd(x.amount)}`} />
-                    <b>{x.category}</b>
-                  </label>
-                ) : <b>{x.category}</b>}
-                <b className="num">{vnd(x.amount)}</b>
-              </div>
-              <div className="small">{ddmmyyyy(x.received_on)}{x.payer_name ? ` · người nộp: ${x.payer_name}` : ""}{x.note ? ` · ${x.note}` : ""}</div>
-              <div className="small muted">{x.method === "chuyen_khoan" ? "Chuyển khoản" : "Tiền mặt"} · người thu: {name(x.received_by)}</div>
-              <div className="row small" style={{ justifyContent: "space-between" }}>
-                <span style={{ color: COLOR[x.handover_status], fontWeight: 600 }}>
-                  {x.method === "chuyen_khoan" ? "Vào tài khoản công ty" : HANDOVER_LABEL[x.handover_status]}
-                  {x.method === "tien_mat" && x.handover_status === "da_nop" && x.handed_by ? ` · ${name(x.handed_by)} nhận ${x.handed_at ? ddmmyyyy(x.handed_at.slice(0, 10)) : ""}` : ""}
-                </span>
-              </div>
-              {canEdit ? (
-                <div className="row">
-                  <button className="btn ghost sm" onClick={() => setEdit(x)}>Sửa</button>
-                  <button className="btn ghost sm" onClick={() => del(x)}>Xoá</button>
-                </div>
-              ) : null}
-            </div>
-          );
-        })}
+        {rows === null ? <div className="loading">Đang tải…</div> : shown.length === 0 ? <Empty title="Chưa có khoản thu khác nào." /> : (
+          <div className="card dn-grid cash-grid">
+            <table>
+              <thead><tr>{payer && openCash.length ? <th aria-label="Chọn"></th> : null}<th>#</th><th>Ngày thu</th><th>Khoản thu</th><th>Nội dung / người nộp</th><th>Hình thức · người thu</th><th className="r">Số tiền</th><th>Nộp Kế toán</th><th aria-label="Thao tác"></th></tr></thead>
+              <tbody>
+                {[...shown].sort((a, b) => a.received_on.localeCompare(b.received_on) || a.created_at.localeCompare(b.created_at)).map((x, i) => {
+                  const mine = x.received_by === profile?.id;
+                  const canEdit = payer || (mine && x.handover_status === "chua_nop");
+                  const pickable = payer && x.handover_status === "chua_nop";
+                  return (
+                    <tr key={x.id}>
+                      {payer && openCash.length ? <td className="c-pick">{pickable ? <input type="checkbox" checked={picked.includes(x.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, x.id] : picked.filter((p) => p !== x.id))} aria-label={`Chọn ${x.category} ${vnd(x.amount)}`} /> : null}</td> : null}
+                      <td className="num c-no">{i + 1}</td>
+                      <td className="num c-date" style={{ whiteSpace: "nowrap" }}>{ddmmyyyy(x.received_on)}</td>
+                      <td className="c-cat">{x.category}</td>
+                      <td className="c-note">{x.note || (x.payer_name ? null : <span className="muted">—</span>)}{x.payer_name ? <>{x.note ? <br /> : null}<span className="muted">Người nộp: {x.payer_name}</span></> : null}</td>
+                      <td className="c-who">{x.method === "chuyen_khoan" ? "Chuyển khoản" : "Tiền mặt"}<span className="muted"><span className="c-dot"> · </span>{name(x.received_by)}</span></td>
+                      <td className="r num c-amt"><b>{vnd(x.amount)}</b></td>
+                      <td className="c-st"><span style={{ color: COLOR[x.handover_status], fontWeight: 600, whiteSpace: "nowrap" }}>{x.method === "chuyen_khoan" ? "Vào TK công ty" : HANDOVER_LABEL[x.handover_status]}</span></td>
+                      <td className="cash-acts c-act">
+                        <button className="btn ghost sm" onClick={() => setView(x)}>Xem</button>
+                        {canEdit ? <><button className="btn ghost sm" onClick={() => setEdit(x)}>Sửa</button>
+                          <button className="btn ghost sm danger-text" onClick={() => del(x)}>Xoá</button></> : null}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot><tr><td colSpan={payer && openCash.length ? 6 : 5} className="c-cat"><b>Cộng {shown.length} khoản</b></td><td className="r num c-amt"><b>{vnd(shown.reduce((t, x) => t + x.amount, 0))}</b></td><td colSpan={2} className="c-empty"></td></tr></tfoot>
+            </table>
+          </div>
+        )}
       </Wrap>
       <IncomeSheet open={edit !== null} item={edit === "new" ? null : edit} buildingId={id}
         onClose={() => setEdit(null)} onDone={() => { setEdit(null); load(); }} />
+      <Sheet open={!!view} onClose={() => setView(null)} title="Chi tiết khoản thu">
+        {view ? (
+          <div className="stack">
+            <dl className="kv" style={{ margin: 0 }}>
+              <dt>Ngày thu</dt><dd className="num">{ddmmyyyy(view.received_on)}</dd>
+              <dt>Khoản thu</dt><dd>{view.category}</dd>
+              <dt>Số tiền</dt><dd className="num"><b>{vnd(view.amount)}</b></dd>
+              <dt>Nội dung</dt><dd style={{ whiteSpace: "pre-wrap" }}>{view.note || "—"}</dd>
+              <dt>Người nộp</dt><dd>{view.payer_name || "—"}</dd>
+              <dt>Hình thức</dt><dd>{view.method === "chuyen_khoan" ? "Chuyển khoản" : "Tiền mặt"}</dd>
+              <dt>Người thu</dt><dd>{name(view.received_by)}</dd>
+              <dt>Nộp Kế toán</dt><dd style={{ color: COLOR[view.handover_status], fontWeight: 600 }}>{view.method === "chuyen_khoan" ? "Vào tài khoản công ty" : HANDOVER_LABEL[view.handover_status]}
+                {view.handed_by ? ` · ${name(view.handed_by)} nhận ${view.handed_at ? ddmmyyyy(view.handed_at.slice(0, 10)) : ""}` : ""}</dd>
+              <dt>Ghi lúc</dt><dd className="num">{new Date(view.created_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</dd>
+            </dl>
+            {payer || (view.received_by === profile?.id && view.handover_status === "chua_nop") ? (
+              <div className="row"><button className="btn secondary" onClick={() => { setEdit(view); setView(null); }}>Sửa</button>
+                <button className="btn ghost danger-text" onClick={() => { const v = view; setView(null); del(v); }}>Xoá</button></div>
+            ) : null}
+          </div>
+        ) : null}
+      </Sheet>
     </>
   );
 }

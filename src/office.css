@@ -308,3 +308,39 @@
 .quote-meta { font-size: 13px; color: var(--muted); }
 .quote-tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .quote-acts { display: flex; gap: 8px; margin-top: 4px; }
+
+/* Bảng thu chi toà (Thu & chi toà nhà) */
+.cash-grid table { min-width: 720px; }
+.cash-grid tfoot td { border-top: 2px solid var(--line); border-bottom: 0; }
+.cash-acts { white-space: nowrap; }
+.cash-acts .btn.sm { min-height: 28px; padding: 2px 8px; }
+.danger-text { color: var(--danger); }
+.kv { display: grid; grid-template-columns: minmax(96px, 34%) 1fr; gap: 6px 12px; font-size: 14px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+.cash-grid .c-who .muted { display: block; }
+.cash-grid .c-dot { display: none; }
+/* Điện thoại: mỗi dòng xếp thành khối gọn, không cần kéo ngang */
+@media (max-width: 640px) {
+  .cash-grid table { min-width: 0; }
+  .cash-grid thead { display: none; }
+  .cash-grid tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px;
+    grid-template-areas: "pick cat amt" "pick date st" "pick note note" "pick who who" "pick act act";
+    padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .cash-grid td { border: 0; padding: 1px 0; }
+  .cash-grid tfoot tr { border-top: 2px solid var(--line); border-bottom: 0; }
+  .cash-grid tfoot td { border: 0; }
+  .cash-grid .c-no, .cash-grid .c-empty { display: none; }
+  .cash-grid .c-pick { grid-area: pick; align-self: center; padding-right: 4px; }
+  .cash-grid .c-cat { grid-area: cat; font-weight: 600; }
+  .cash-grid .c-amt { grid-area: amt; }
+  .cash-grid .c-date { grid-area: date; color: var(--muted); font-size: 13px; }
+  .cash-grid .c-st { grid-area: st; text-align: right; font-size: 13px; }
+  .cash-grid .c-note { grid-area: note; font-size: 13px; }
+  .cash-grid .c-who { grid-area: who; font-size: 13px; color: var(--muted); }
+  .cash-grid .c-who .muted { display: inline; }
+  .cash-grid .c-dot { display: inline; }
+  .cash-grid [data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  .cash-grid .c-act { grid-area: act; padding-top: 4px; }
+  .cash-grid .c-act .btn.sm { margin-right: 4px; }
+}

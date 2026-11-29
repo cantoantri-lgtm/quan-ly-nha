@@ -5,6 +5,7 @@ import { useSession } from "../lib/session";
 import { ddmmyyyy, todayVN, type DateRange, rangeLabel } from "../lib/dates";
 import { parseMoney, vnd } from "../lib/money";
 import { Combo, Empty, Sheet, TopBar } from "../components/ui";
+import "../office.css";
 import { EXP_COLS, EXPENSE_CATS, expenseOptions, PAY_SOURCE, saveExpense, SETTLE_LABEL,
   type Expense, type PaySource, type SettleStatus } from "../lib/expense";
 
@@ -27,6 +28,7 @@ export default function BuildingExpenses({ buildingId, embedded, range }: { buil
   const [rows, setRows] = useState<Expense[] | null>(null);
   const [f, setF] = useState<Filter>("all");
   const [edit, setEdit] = useState<Expense | null | "new">(null);
+  const [view, setView] = useState<Expense | null>(null);
   const name = (u: string | null) => (u ? people.find((p: { id: string }) => p.id === u)?.full_name ?? "—" : "Công ty");
 
   const load = useCallback(async () => {
@@ -79,33 +81,62 @@ export default function BuildingExpenses({ buildingId, embedded, range }: { buil
         <div className="chips" role="group" aria-label="Lọc theo quyết toán">
           {FILTERS.map(([k, t]) => <button key={k} className="chip" aria-pressed={f === k} onClick={() => setF(k)}>{t}</button>)}
         </div>
-        {rows === null ? <div className="loading">Đang tải…</div> : shown.length === 0 ? <Empty title="Chưa có khoản chi nào." /> : shown.map((e) => {
-          const mine = e.paid_by === profile?.id;
-          const canEdit = e.settle_status === "chua_quyet_toan" && (mine || payer);
-          return (
-            <div key={e.id} className="card stack" style={{ padding: 12, gap: 4 }}>
-              <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}>
-                <b>{e.category}</b><b className="num">{vnd(e.amount)}</b>
-              </div>
-              <div className="small">{ddmmyyyy(e.spent_on)}{e.note ? ` · ${e.note}` : ""}</div>
-              <div className="small muted">{e.pay_source === "cong_ty" ? "Công ty trả trực tiếp" : `Người ứng: ${name(e.paid_by)}`}</div>
-              <div className="row small" style={{ justifyContent: "space-between" }}>
-                <span style={{ color: COLOR[e.settle_status], fontWeight: 600 }}>{SETTLE_LABEL[e.settle_status]}</span>
-                {e.request_id ? <Link to={`/van-phong/${e.request_id}`}>Xem đề nghị</Link> : null}
-              </div>
-              {e.settle_note ? <small className="muted">{e.settle_note}</small> : null}
-              {canEdit ? (
-                <div className="row">
-                  <button className="btn ghost sm" onClick={() => setEdit(e)}>Sửa</button>
-                  <button className="btn ghost sm" onClick={() => del(e)}>Xoá</button>
-                </div>
-              ) : null}
-            </div>
-          );
-        })}
+        {rows === null ? <div className="loading">Đang tải…</div> : shown.length === 0 ? <Empty title="Chưa có khoản chi nào." /> : (
+          <div className="card dn-grid cash-grid">
+            <table>
+              <thead><tr><th>#</th><th>Ngày chi</th><th>Khoản chi</th><th>Nội dung</th><th>Người ứng / hình thức</th><th className="r">Số tiền</th><th>Quyết toán</th><th aria-label="Thao tác"></th></tr></thead>
+              <tbody>
+                {[...shown].sort((a, b) => a.spent_on.localeCompare(b.spent_on) || a.created_at.localeCompare(b.created_at)).map((e, i) => {
+                  const mine = e.paid_by === profile?.id;
+                  const canEdit = e.settle_status === "chua_quyet_toan" && (mine || payer);
+                  return (
+                    <tr key={e.id}>
+                      <td className="num c-no">{i + 1}</td>
+                      <td className="num c-date" style={{ whiteSpace: "nowrap" }}>{ddmmyyyy(e.spent_on)}</td>
+                      <td className="c-cat">{e.category}</td>
+                      <td className="c-note">{e.note || <span className="muted">—</span>}</td>
+                      <td className="c-who" data-label="Người ứng">{e.pay_source === "cong_ty" ? "Công ty trả" : name(e.paid_by)}</td>
+                      <td className="r num c-amt"><b>{vnd(e.amount)}</b></td>
+                      <td className="c-st"><span style={{ color: COLOR[e.settle_status], fontWeight: 600, whiteSpace: "nowrap" }}>{SETTLE_LABEL[e.settle_status]}</span>
+                        {e.request_id ? <><br /><Link to={`/van-phong/${e.request_id}`}>Xem đề nghị</Link></> : null}</td>
+                      <td className="cash-acts c-act">
+                        <button className="btn ghost sm" onClick={() => setView(e)}>Xem</button>
+                        {canEdit ? <><button className="btn ghost sm" onClick={() => setEdit(e)}>Sửa</button>
+                          <button className="btn ghost sm danger-text" onClick={() => del(e)}>Xoá</button></> : null}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot><tr><td colSpan={5} className="c-cat"><b>Cộng {shown.length} khoản</b></td><td className="r num c-amt"><b>{vnd(shown.reduce((t, e) => t + e.amount, 0))}</b></td><td colSpan={2} className="c-empty"></td></tr></tfoot>
+            </table>
+          </div>
+        )}
+        <p className="muted small" style={{ margin: 0 }}>Sửa, xoá được khi khoản chưa quyết toán (người ghi hoặc Quản lý, Kế toán). Khoản đã đưa vào đề nghị thanh toán thì xem ở đề nghị.</p>
       </Wrap>
       <ExpenseSheet open={edit !== null} item={edit === "new" ? null : edit} buildingId={id} payer={payer}
         onClose={() => setEdit(null)} onDone={() => { setEdit(null); load(); }} />
+      <Sheet open={!!view} onClose={() => setView(null)} title="Chi tiết khoản chi">
+        {view ? (
+          <div className="stack">
+            <dl className="kv" style={{ margin: 0 }}>
+              <dt>Ngày chi</dt><dd className="num">{ddmmyyyy(view.spent_on)}</dd>
+              <dt>Khoản chi</dt><dd>{view.category}</dd>
+              <dt>Số tiền</dt><dd className="num"><b>{vnd(view.amount)}</b></dd>
+              <dt>Nội dung</dt><dd style={{ whiteSpace: "pre-wrap" }}>{view.note || "—"}</dd>
+              <dt>Hình thức</dt><dd>{view.pay_source === "cong_ty" ? "Công ty trả trực tiếp" : `Nhân viên ứng: ${name(view.paid_by)}`}</dd>
+              <dt>Quyết toán</dt><dd style={{ color: COLOR[view.settle_status], fontWeight: 600 }}>{SETTLE_LABEL[view.settle_status]}{view.settled_at ? ` · ${ddmmyyyy(view.settled_at.slice(0, 10))}` : ""}</dd>
+              {view.settle_note ? <><dt>Ghi chú quyết toán</dt><dd>{view.settle_note}</dd></> : null}
+              <dt>Ghi lúc</dt><dd className="num">{new Date(view.created_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</dd>
+            </dl>
+            {view.request_id ? <Link className="btn secondary" to={`/van-phong/${view.request_id}`}>Xem đề nghị thanh toán</Link> : null}
+            {view.settle_status === "chua_quyet_toan" && (view.paid_by === profile?.id || payer) ? (
+              <div className="row"><button className="btn secondary" onClick={() => { setEdit(view); setView(null); }}>Sửa</button>
+                <button className="btn ghost danger-text" onClick={() => { const v = view; setView(null); del(v); }}>Xoá</button></div>
+            ) : null}
+          </div>
+        ) : null}
+      </Sheet>
     </>
   );
 }

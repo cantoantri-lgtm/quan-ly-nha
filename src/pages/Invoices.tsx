@@ -9,6 +9,7 @@ import PayQR from "../components/PayQR";
 import type { PaySettings } from "../lib/vietqr";
 import "../files.css";
 import "../table.css";
+import "../office.css";
 
 type Invoice = {
   id: string; contract_id: string; period: string; amount: number; due_date: string; status: "chua_thu" | "da_thu" | "huy";
@@ -112,24 +113,31 @@ export default function Invoices({ buildingId, embedded, range }: { buildingId?:
         {loading ? <div className="loading">Đang tải…</div> : shown.length === 0 ? (
           <Empty title="Chưa có hoá đơn">Hoá đơn tự tạo vào ngày 1 hằng tháng cho các hợp đồng đang hiệu lực. <Link to={`/toa/${building.id}/hop-dong`}>Xem hợp đồng</Link></Empty>
         ) : (
-          <section className="card">
-            {shown.map((i) => {
-              const late = i.status === "chua_thu" && i.due_date < today;
-              return (
-                <div key={i.id} className="list-row" role="button" tabIndex={0} onClick={() => setOpenId(i.id)} onKeyDown={(e) => e.key === "Enter" && setOpenId(i.id)}>
-                  <div className="grow">
-                    <div className="name">Phòng {room(i)} · {i.contracts?.tenants?.full_name}</div>
-                    <div className="sub">Hạn {ddmm(i.due_date)}{i.status === "da_thu" ? (i.paid_via === "chuyen_khoan" ? " · chuyển khoản" : " · thu tay") : ""}</div>
-                    {i.status === "da_thu" && i.txn_ref ? <div className="sub num">Mã GD {i.txn_ref}</div> : null}
-                  </div>
-                  <div style={{ textAlign: "right" }}>
-                    <div className="num" style={{ fontWeight: 600 }}>{vnd(i.amount)}</div>
-                    <span className={`tag ${i.status === "da_thu" ? "st-ok" : late ? "st-late" : ""}`}>{i.status === "da_thu" ? "Đã thu" : late ? "Quá hạn" : "Chưa thu"}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </section>
+          <div className="card dn-grid cash-grid">
+            <table>
+              <thead><tr><th>#</th><th>Kỳ</th><th>Phòng</th><th>Khách thuê</th><th>Hạn</th><th className="r">Số tiền</th><th>Trạng thái</th><th aria-label="Thao tác"></th></tr></thead>
+              <tbody>
+                {shown.map((i, n) => {
+                  const late = i.status === "chua_thu" && i.due_date < today;
+                  return (
+                    <tr key={i.id}>
+                      <td className="num c-no">{n + 1}</td>
+                      <td className="num c-who" data-label="Kỳ" style={{ whiteSpace: "nowrap" }}>{i.period.slice(5, 7)}/{i.period.slice(0, 4)}</td>
+                      <td className="c-cat"><b>Phòng {room(i)}</b></td>
+                      <td className="c-note">{i.contracts?.tenants?.full_name ?? "—"}</td>
+                      <td className="num c-date" data-label="Hạn" style={{ whiteSpace: "nowrap" }}>{ddmm(i.due_date)}</td>
+                      <td className="r num c-amt"><b>{vnd(i.amount)}</b></td>
+                      <td className="c-st"><span className={`tag ${i.status === "da_thu" ? "st-ok" : late ? "st-late" : ""}`}>{i.status === "da_thu" ? "Đã thu" : late ? "Quá hạn" : "Chưa thu"}</span>
+                        {i.status === "da_thu" ? <><br /><span className="muted small">{i.collected_at ? ddmm(i.collected_at.slice(0, 10)) : ""}{i.paid_via === "chuyen_khoan" ? " · chuyển khoản" : " · thu tay"}</span></> : null}
+                        {i.status === "da_thu" && i.txn_ref ? <><br /><span className="muted small num">GD {i.txn_ref}</span></> : null}</td>
+                      <td className="cash-acts c-act"><button className="btn ghost sm" onClick={() => setOpenId(i.id)}>Xem</button></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot><tr><td colSpan={5} className="c-cat"><b>Cộng {shown.length} hoá đơn</b></td><td className="r num c-amt"><b>{vnd(shown.reduce((t, i) => t + Number(i.amount), 0))}</b></td><td colSpan={2} className="c-empty"></td></tr></tfoot>
+            </table>
+          </div>
         )}
       </Wrap>
       {opened ? <InvoiceSheet inv={opened} bank={bank} canUndo={isManager} onClose={() => setOpenId(null)} onChanged={load} /> : null}
