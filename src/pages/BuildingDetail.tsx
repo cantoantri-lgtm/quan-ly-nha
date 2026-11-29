@@ -534,6 +534,13 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
         </div>
       ) : (
       <form className="stack" onSubmit={submit}>
+        {/* Trạng thái đặt đầu bảng để thấy ngay, không bị ảnh phòng đẩy xuống */}
+        <label className="field"><span>Trạng thái</span>
+          <Combo id="r-status" value={status} options={ROOM_STATUS as Record<RoomStatus, string>} onChange={setStatus} />
+          {isNew && status === "dang_o" ? <small className="muted">Lưu phòng trước, rồi mở lại phòng để nhập khách đang ở, CCCD / hộ chiếu và hợp đồng.</small> : null}
+          {needTenant ? <small className="muted">Phòng chưa có hợp đồng: nhập người ở và hợp đồng ở mục phía dưới rồi bấm Lưu.</small> : null}
+          {!canEdit && status === "dang_o" && room.status !== "dang_o" ? <small style={{ color: "var(--danger)" }}>Chỉ sale phụ trách toà, Giám sát hoặc Quản lý lập hợp đồng để chuyển phòng sang "Đang cho thuê".</small> : null}
+        </label>
         {canEdit ? (
           <>
             <div className="row" style={{ alignItems: "flex-start" }}>
@@ -585,11 +592,6 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
           <FileGallery owner={{ kind: "anh_phong", buildingId: building.id, roomId: room.id! }} title="Ảnh phòng" pdf={false} cover
             hint={'Ảnh có nhãn "Đại diện" dùng làm ảnh chính của phòng.'} canUpload={canEdit} canDelete={canEdit} />
         ) : null}
-        <label className="field"><span>Trạng thái</span>
-          <Combo id="r-status" value={status} options={ROOM_STATUS as Record<RoomStatus, string>} onChange={setStatus} />
-          {isNew && status === "dang_o" ? <small className="muted">Lưu phòng trước, rồi mở lại phòng để nhập khách đang ở, CCCD / hộ chiếu và hợp đồng.</small> : null}
-          {!canEdit && status === "dang_o" && room.status !== "dang_o" ? <small style={{ color: "var(--danger)" }}>Chỉ sale phụ trách toà, Giám sát hoặc Quản lý lập hợp đồng để chuyển phòng sang "Đang cho thuê".</small> : null}
-        </label>
         {needTenant ? (
           <section className="fg" aria-label="Khách đang ở">
             <b>Người ở và hợp đồng</b>
