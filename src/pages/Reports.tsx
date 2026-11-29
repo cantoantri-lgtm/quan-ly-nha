@@ -8,10 +8,12 @@ import { Combo, Empty, Sheet, TopBar } from "../components/ui";
 import { EXPENSE_CATS, expenseOptions, SETTLE_LABEL, type SettleStatus } from "../lib/expense";
 import LedgerTab from "../components/LedgerTab";
 import MonthCloseTab from "../components/MonthCloseTab";
+import ReconcileTab from "../components/ReconcileTab";
+import "../biz.css";
 import Pivot, { withSales, type Dim, type SaleMap, type WithSale } from "../components/Pivot";
 import "../reports.css";
 
-type Tab = "chot_thang" | "thu_chi" | "lap_day" | "phan_anh" | "loi_nhuan" | "so_thu_chi" | "chi_phi";
+type Tab = "chot_thang" | "thu_chi" | "lap_day" | "phan_anh" | "loi_nhuan" | "so_thu_chi" | "chi_phi" | "doi_soat";
 type Group = "toa" | "nhan_vien" | "lead" | "sale" | "lead_sale";
 type G = { k: Group; t: string };
 // Nhóm theo từng loại báo cáo. Sale = nhân viên KD phụ trách toà; Leader sale = trưởng nhóm của sale đó (Sơ đồ công ty).
@@ -33,7 +35,7 @@ export default function Reports() {
   const isLeadUp = can("bao_cao");   // tab Phản ánh: cùng quyền Báo cáo (report_feedback)
   const fin = isManager || isAccountant;   // Quản lý, Kế toán: chi phí, lợi nhuận, mọi toà
   const [qs] = useSearchParams();
-  const [tab, setTab] = useState<Tab>(() => { const t = qs.get("tab"); return t === "so_thu_chi" || t === "chot_thang" ? t : "thu_chi"; });
+  const [tab, setTab] = useState<Tab>(() => { const t = qs.get("tab"); return t === "so_thu_chi" || t === "chot_thang" || t === "doi_soat" ? t : "thu_chi"; });
   const [from, setFrom] = useState(() => monthStart(todayVN()));
   const [to, setTo] = useState(() => todayVN());
   const [groups, setGroups] = useState<Partial<Record<Tab, Group>>>({});
@@ -42,7 +44,7 @@ export default function Reports() {
   const setGroup = (g: Group) => setGroups((cur) => ({ ...cur, [tab]: g }));
   const tabs: { k: Tab; t: string }[] = [
     { k: "thu_chi", t: "Thu chi" }, { k: "chot_thang", t: "Chốt tháng" }, { k: "lap_day", t: "Lấp đầy" }, ...(isLeadUp ? [{ k: "phan_anh" as Tab, t: "Phản ánh" }] : []),
-    ...(fin ? [{ k: "loi_nhuan" as Tab, t: "Lợi nhuận" }, { k: "so_thu_chi" as Tab, t: "Sổ thu chi toà" }, { k: "chi_phi" as Tab, t: "Chi phí & thuê nhà" }] : []),
+    ...(fin ? [{ k: "loi_nhuan" as Tab, t: "Lợi nhuận" }, { k: "so_thu_chi" as Tab, t: "Sổ thu chi toà" }, { k: "chi_phi" as Tab, t: "Chi phí & thuê nhà" }, { k: "doi_soat" as Tab, t: "Đối soát" }] : []),
   ];
   const range = tab !== "chi_phi" && tab !== "chot_thang";
   return (
@@ -70,6 +72,7 @@ export default function Reports() {
         {tab === "loi_nhuan" && fin ? <ProfitTab from={from} to={to} /> : null}
         {tab === "so_thu_chi" && fin ? <LedgerTab from={from} to={to} /> : null}
         {tab === "chi_phi" && fin ? <CostTab /> : null}
+        {tab === "doi_soat" && fin ? <ReconcileTab from={from} to={to} /> : null}
       </main>
     </>
   );

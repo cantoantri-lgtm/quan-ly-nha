@@ -1,29 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { RelatedPanel } from "../components/RelatedPanel";
-import { callAccountFn, friendlyError, normPhone, supabase } from "../lib/supabase";
+import { friendlyError, supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
 import { useCanEditBuilding } from "../lib/useCanEdit";
 import LeasePanel from "../components/LeasePanel";
 import { KIND_LABEL, type Building } from "../lib/labels";
 import { naturalCompare, parseMoney, vnd, vndShort } from "../lib/money";
-import { todayVN } from "../lib/dates";
-import { copyText, Empty, Sheet, tempPassword, TopBar, Combo } from "../components/ui";
-import { credText } from "./Customers";
-import { accountIdError, ID_NAME, ID_PHOTOS, ID_TYPES, idError, normId, type IdType } from "../lib/idDoc";
+import { Empty, Sheet, TopBar, Combo } from "../components/ui";
 import { googleDirections } from "../lib/geo";
 import { BuildingSheet, BuildingStatusTag } from "./Buildings";
 import FileGallery from "../components/FileGallery";
-import { uploadFile } from "../lib/files";
 import RoomTypeCard from "../components/RoomTypeCard";
 import { PolicyPanel } from "../components/PolicyView";
 import RoomTypesSheet from "../components/RoomTypesSheet";
 import { groupColorKey, type RoomType } from "../lib/roomTypes";
 import "../rooms.css";
-import { ContractTerm } from "../components/ContractTerm";
 import RoomUtilities from "./RoomUtilities";
 import RoomElec from "../components/RoomElec";
-import ElecStartField, { elecStartColumns, elecStartError, emptyElecStart, type ElecStart } from "../components/ElecStartField";
+import LeaseWizard from "../components/LeaseWizard";
 
 export type RoomStatus = "trong" | "dang_o" | "dang_sua" | "giu_cho";
 export type Room = {
@@ -57,6 +52,7 @@ export default function BuildingDetail() {
   const [filter, setFilter] = useState<"" | RoomStatus>("");
   const [groupFilter, setGroupFilter] = useState<string>("");   // mã nhóm phòng đang lọc ("" = tất cả)
   const [editing, setEditing] = useState<Partial<Room> | null>(null);
+  const [leasing, setLeasing] = useState<{ room: Room; contractId: string | null } | null>(null);
   const [bulk, setBulk] = useState(false);
   const [paste, setPaste] = useState(false);
   const [editBuilding, setEditBuilding] = useState(false);
@@ -293,7 +289,12 @@ export default function BuildingDetail() {
 
       {editing ? (
         <RoomSheet room={editing} building={building} canManage={canManage} canEdit={canEdit} types={types}
-          onClose={() => setEditing(null)} onSaved={(msg) => { setEditing(null); load(); toast(msg); }} />
+          onClose={() => setEditing(null)} onSaved={(msg) => { setEditing(null); load(); toast(msg); }}
+          onLease={(cid) => { const r = editing; setEditing(null); if (r.id) setLeasing({ room: r as Room, contractId: cid }); }} />
+      ) : null}
+      {leasing ? (
+        <LeaseWizard building={building} room={{ id: leasing.room.id, code: leasing.room.code, list_price: leasing.room.list_price, max_occupants: leasing.room.max_occupants, rent_mode: leasing.room.rent_mode ?? "thang" }}
+          contractId={leasing.contractId} onClose={() => { setLeasing(null); load(); }} onDone={(msg) => { setLeasing(null); load(); toast(msg); }} />
       ) : null}
       <RoomTypesSheet open={typesOpen} building={building} types={types} roomCounts={roomCounts} canDelete={canManage}
         onClose={() => setTypesOpen(false)} onChanged={(msg) => { load(); if (msg) toast(msg); }} />
@@ -320,15 +321,12 @@ function MoneyInput({ id, value, onChange, placeholder }: { id: string; value: s
   );
 }
 
-type Person = { key: string; name: string; phone: string; idType: IdType; nationality: string; idNo: string; photos: Record<string, File | null> };
-let personSeq = 0;
-const newPerson = (): Person => ({ key: `p${++personSeq}`, name: "", phone: "", idType: "cccd", nationality: "", idNo: "", photos: {} });
 
-function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved }: {
+function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved, onLease }: {
   room: Partial<Room>; building: Building; canManage: boolean; canEdit: boolean; types: RoomType[]; onClose: () => void; onSaved: (msg: string) => void;
+  onLease: (contractId: string | null) => void;
 }) {
   const isNew = !room.id;
-  const { toast } = useSession();
   const [code, setCode] = useState(room.code ?? "");
   const [floor, setFloor] = useState(room.floor?.toString() ?? "");
   const [typeId, setTypeId] = useState(room.room_type_id ?? "");
@@ -352,7 +350,6 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
-  const nav = useNavigate();
 
   // Phòng đã có hợp đồng hiệu lực chưa? (null = đang kiểm tra)
   const [hasContract, setHasContract] = useState<boolean | null>(isNew ? false : null);
@@ -362,151 +359,40 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
       .then(({ data }) => setHasContract(!!data?.length));
   }, [isNew, room.id]);
 
-  // Chọn "Đang cho thuê" cho phòng thuê tháng chưa có hợp đồng → phải nhập khách, CCCD, hợp đồng
+  // Phòng thuê tháng chưa có hợp đồng mà chọn "Đang cho thuê" → mở bảng "Cho thuê phòng" (phòng chuyển khi đã thu đủ tiền)
   // Phòng công ty cho nhân viên ở: ghi chú bắt đầu bằng HOME thì không cần khách và hợp đồng
   const isHome = /^home\b/i.test(note.trim());
-  const needTenant = status === "dang_o" && mode === "thang" && hasContract === false && canEdit && !isNew && !isHome;
-  // Mọi người ở trong phòng đều đăng ký đủ họ tên, số CCCD, ảnh CCCD 2 mặt. Một người là đại diện:
-  // đứng tên hợp đồng và được tạo tài khoản app khách hàng (đăng nhập bằng SĐT).
-  const [people, setPeople] = useState<Person[]>(() => [newPerson()]);
-  const [repKey, setRepKey] = useState(() => people[0].key);
-  const [makeAcc, setMakeAcc] = useState(true);
-  const [accPw, setAccPw] = useState(tempPassword());
-  const [tConsent, setTConsent] = useState(false);
-  const [cred, setCred] = useState<{ text: string; tenantId: string; msg: string } | null>(null);
-  // Bước đã xong (bấm Lưu lại sau lỗi thì không tạo trùng khách / hợp đồng)
-  const done = useRef<{ tenants: Record<string, { id: string; up: Set<string> }>; contract?: string; occ: Set<string>; files: Set<File>; acc?: boolean }>({ tenants: {}, occ: new Set(), files: new Set() });
-  const maxPeople = maxOcc ? Number(maxOcc) : null;
-  const setPerson = (key: string, patch: Partial<Person>) => setPeople((ps) => ps.map((x) => (x.key === key ? { ...x, ...patch } : x)));
-  function removePerson(key: string) {
-    const rest = people.filter((x) => x.key !== key);
-    setPeople(rest);
-    if (repKey === key && rest.length) setRepKey(rest[0].key);
+  const leaseNeeded = (s: RoomStatus) => s === "dang_o" && mode === "thang" && hasContract === false && canEdit && !isNew && !isHome && room.status !== "dang_o";
+  // Hồ sơ cho thuê đang chờ khách trả tiền
+  const [pending, setPending] = useState<{ id: string; start_date: string; rent_amount: number; tenants: { full_name: string } | null; profiles: { full_name: string } | null }[]>([]);
+  useEffect(() => {
+    if (isNew || !room.id) return;
+    supabase.from("contracts").select("id,start_date,rent_amount,tenants(full_name),profiles:created_by(full_name)").eq("room_id", room.id).eq("status", "cho_thanh_toan").order("created_at", { ascending: false })
+      .then(({ data }) => setPending((data ?? []) as unknown as typeof pending));
+  }, [isNew, room.id]);
+  function pickStatus(s: RoomStatus) {
+    if (leaseNeeded(s)) { onLease(null); return; }
+    setStatus(s);
   }
-  const [cStart, setCStart] = useState(todayVN());
-  const [elecStart, setElecStart] = useState<ElecStart>(emptyElecStart);
-  const [cEnd, setCEnd] = useState("");
-  const [cRent, setCRent] = useState(room.list_price != null ? new Intl.NumberFormat("vi-VN").format(room.list_price) : "");
-  const [cDep, setCDep] = useState("");
-  const [fContract, setFContract] = useState<File[]>([]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setErr(null);
     const p = price.trim() ? parseMoney(price) : null;
     if (price.trim() && p == null) { setErr("Giá chưa đúng. Nhập dạng 4500000, 4.500.000 hoặc 4,5tr."); return; }
-    let rentN = 0, depN = 0;
-    const rep = people.find((x) => x.key === repKey) ?? people[0];
-    if (needTenant) {
-      const r = parseMoney(cRent), d = cDep.trim() ? parseMoney(cDep) : 0;
-      if (maxPeople != null && people.length > maxPeople) { setErr(`Phòng tối đa ${maxPeople} người, đang khai ${people.length} người.`); return; }
-      const seen = new Set<string>();
-      for (const [i, x] of people.entries()) {
-        const who = `Người ở ${i + 1}`;
-        const id = normId(x.idType, x.idNo), nm = x.name.trim(), doc = ID_NAME[x.idType];
-        if (!nm) { setErr(`${who}: nhập họ tên.`); return; }
-        const bad = idError(x.idType, id);
-        if (bad) { setErr(`${who} (${nm}): ${bad}.`); return; }
-        if (x.idType === "passport" && !x.nationality.trim()) { setErr(`${who} (${nm}): nhập quốc tịch.`); return; }
-        if (seen.has(id)) { setErr(`${who} (${nm}): số ${doc} bị trùng với người khác trong phòng.`); return; }
-        seen.add(id);
-        const miss = ID_PHOTOS[x.idType].filter((p) => p.required && !x.photos[p.label]);
-        if (miss.length) { setErr(`${who} (${nm}): cần ảnh ${doc} – ${miss.map((p) => p.text.toLowerCase()).join(", ")}.`); return; }
-      }
-      if (makeAcc) {
-        if (!/^0\d{9}$/.test(normPhone(rep.phone))) { setErr(`Khách đại diện ${rep.name.trim()}: cần số điện thoại 10 số để tạo tài khoản app.`); return; }
-        const accBad = accountIdError(rep.idType, normId(rep.idType, rep.idNo));
-        if (accBad) { setErr(`Khách đại diện ${rep.name.trim()}: ${accBad}.`); return; }
-        if (accPw.length < 6) { setErr("Mật khẩu tạm cần ít nhất 6 ký tự."); return; }
-      }
-      if (!tConsent) { setErr("Cần tích xác nhận tất cả khách đồng ý cho lưu CCCD / hộ chiếu."); return; }
-      if (!cStart || !cEnd) { setErr("Nhập ngày hiệu lực hợp đồng: từ ngày và đến ngày."); return; }
-      if (cEnd < cStart) { setErr("Ngày kết thúc hợp đồng phải sau ngày bắt đầu."); return; }
-      if (mode === "thang") { const eb = elecStartError(elecStart); if (eb) { setErr(eb); return; } }
-      if (r == null) { setErr("Nhập giá thuê tháng của hợp đồng."); return; }
-      if (d == null) { setErr("Tiền cọc chưa đúng."); return; }
-      if (!fContract.length) { setErr("Cần tải lên ít nhất một ảnh hoặc file PDF hợp đồng."); return; }
-      rentN = r; depN = d;
-    }
+    if (leaseNeeded(status)) { onLease(null); return; }
     setBusy(true);
-    // Khi cần lập hợp đồng: lưu phòng trước với trạng thái cũ, hợp đồng sẽ tự chuyển phòng sang "Đang cho thuê"
-    const saveStatus = needTenant ? (room.status === "dang_o" ? "dang_o" : (room.status ?? "trong")) : status;
     const row0 = canEdit
       ? { building_id: building.id, code: code.trim().toUpperCase(), floor: floor ? Number(floor) : guessFloor(code),
           room_type_id: typeId || null, room_type: curType?.name ?? (room.room_type_id ? null : room.room_type ?? null),
-          rent_mode: mode, list_price: p, max_occupants: maxOcc ? Number(maxOcc) : null, status: saveStatus, note: note.trim() || null,
+          rent_mode: mode, list_price: p, max_occupants: maxOcc ? Number(maxOcc) : null, status, note: note.trim() || null,
           furniture: furn.trim() || null }
       : { status, note: note.trim() || null };
     // Kiểu dữ liệu là hợp của 2 dạng (sửa đủ hoặc chỉ trạng thái); thư viện Supabase mới cần một kiểu bản ghi chung
     const row: Record<string, unknown> = row0;
     const { error } = isNew ? await supabase.from("rooms").insert(row) : await supabase.from("rooms").update(row).eq("id", room.id!);
-    if (error) { setBusy(false); setErr(/duplicate/i.test(error.message) ? `Phòng ${code} đã có trong toà này.` : friendlyError(error)); return; }
-    if (needTenant) {
-      const bid = building.id, D = done.current, stop = (m: string) => { setBusy(false); setErr(m); };
-      // 1. Từng người ở: hồ sơ khách + ảnh CCCD 2 mặt (CSDL chỉ cho lập hợp đồng / thêm người ở khi đủ CCCD)
-      for (const x of people) {
-        if (!D.tenants[x.key]) {
-          const t = await supabase.from("tenants").insert({
-            building_id: bid, full_name: x.name.trim(), phone: x.phone.trim() || null, id_number: normId(x.idType, x.idNo),
-            id_type: x.idType, nationality: x.idType === "passport" ? x.nationality.trim() || null : null,
-            cccd_consent_at: new Date().toISOString(), cccd_consent_note: "Khách đồng ý trực tiếp",
-          }).select("id").single();
-          if (t.error) return stop(`Chưa thêm được khách ${x.name.trim()}: ${friendlyError(t.error)}`);
-          D.tenants[x.key] = { id: t.data.id, up: new Set() };
-        }
-        const T = D.tenants[x.key];
-        for (const ph of ID_PHOTOS[x.idType]) {
-          const f = x.photos[ph.label];
-          if (!f || T.up.has(ph.label)) continue;
-          try { await uploadFile({ kind: "cccd", buildingId: bid, tenantId: T.id }, f, { label: ph.label }); T.up.add(ph.label); }
-          catch (e2) { return stop(`Chưa tải được ảnh ${ID_NAME[x.idType]} (${ph.text.toLowerCase()}) của ${x.name.trim()}: ${friendlyError(e2)}. Bấm Lưu để thử lại.`); }
-        }
-      }
-      const repId = D.tenants[rep.key].id;
-      // 2. Hợp đồng đứng tên khách đại diện (CSDL tự thêm người đại diện vào danh sách người ở)
-      if (!D.contract) {
-        const c = await supabase.from("contracts").insert({
-          room_id: room.id!, tenant_id: repId, start_date: cStart, end_date: cEnd, rent_amount: rentN, deposit_amount: depN, billing_day: 5,
-          ...(mode === "thang" ? elecStartColumns(elecStart) : {}),
-        }).select("id").single();
-        if (c.error) return stop(`Chưa lập được hợp đồng: ${/contracts_one_active/.test(c.error.message) ? "phòng đang có hợp đồng hiệu lực." : friendlyError(c.error)}`);
-        D.contract = c.data.id;
-      }
-      // 3. Những người ở cùng
-      for (const x of people) {
-        if (x.key === rep.key || D.occ.has(x.key)) continue;
-        const o = await supabase.from("contract_occupants").insert({ contract_id: D.contract!, tenant_id: D.tenants[x.key].id, move_in: cStart });
-        if (o.error) return stop(`Đã lập hợp đồng nhưng chưa thêm được người ở ${x.name.trim()}: ${friendlyError(o.error)}`);
-        D.occ.add(x.key);
-      }
-      const failed: string[] = [], contractId = D.contract!;
-      for (const f of fContract) {
-        if (D.files.has(f)) continue;
-        try { await uploadFile({ kind: "hop_dong", buildingId: bid, contractId }, f); D.files.add(f); } catch (e2) { failed.push(`Hợp đồng: ${friendlyError(e2)}`); }
-      }
-      // 4. Tài khoản app cho khách đại diện, gán luôn toà + phòng để khách gửi phản ánh đúng phòng
-      let text = "";
-      if (makeAcc && !D.acc) {
-        const p = normPhone(rep.phone);
-        try {
-          const r = await callAccountFn<{ id: string }>({ action: "create_customer", full_name: rep.name.trim(), phone: p, cccd: normId(rep.idType, rep.idNo), id_type: rep.idType, password: accPw });
-          const { error } = await supabase.rpc("customer_assign_room", { p_customer: r.id, p_room: room.id! });
-          if (error) failed.push(`Gán phòng cho tài khoản app: ${friendlyError(error)}`);
-          text = credText(rep.name.trim(), p, accPw);
-        } catch (e2) { failed.push(`Tài khoản app: ${(e2 as Error).message}`); }
-        D.acc = true;
-      }
-      const n = people.length;
-      const msg = failed.length
-        ? `Đã lưu ${n} người ở và hợp đồng phòng ${room.code}, nhưng: ${failed.join("; ")}.`
-        : `Đã lưu ${n} người ở (đủ giấy tờ), hợp đồng phòng ${room.code}${text ? " và tài khoản app cho khách đại diện" : ""}.`;
-      setBusy(false);
-      if (text || failed.length) { setCred({ text, tenantId: repId, msg }); return; }
-      onSaved(msg);
-      nav(`/khach/${repId}`);
-      return;
-    }
     setBusy(false);
+    if (error) { setErr(/duplicate/i.test(error.message) ? `Phòng ${code} đã có trong toà này.` : friendlyError(error)); return; }
     onSaved(isNew ? `Đã thêm phòng ${code.trim().toUpperCase()}.` : `Đã lưu phòng ${room.code}.`);
   }
 
@@ -519,28 +405,27 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
   }
 
   return (
-    <Sheet open onClose={cred ? () => { onSaved(cred.msg); nav(`/khach/${cred.tenantId}`); } : onClose} title={isNew ? `Thêm phòng · ${building.code}` : `Phòng ${room.code}`}>
-      {cred ? (
-        <div className="stack">
-          <div className={cred.text && !/nhưng:/.test(cred.msg) ? "ok-box" : "error-box"} role="status">{cred.msg}</div>
-          {cred.text ? (
-            <>
-              <b>Gửi tài khoản cho khách đại diện</b>
-              <div className="copybox">{cred.text}</div>
-              <button type="button" className="btn" onClick={async () => { if (await copyText(cred.text)) toast("Đã copy."); }}>Copy tin nhắn</button>
-            </>
-          ) : null}
-          <button type="button" className="btn secondary" onClick={() => { onSaved(cred.msg); nav(`/khach/${cred.tenantId}`); }}>Xong, mở hồ sơ khách</button>
-        </div>
-      ) : (
+    <Sheet open onClose={onClose} title={isNew ? `Thêm phòng · ${building.code}` : `Phòng ${room.code}`}>
       <form className="stack" onSubmit={submit}>
         {/* Trạng thái đặt đầu bảng để thấy ngay, không bị ảnh phòng đẩy xuống */}
         <label className="field"><span>Trạng thái</span>
-          <Combo id="r-status" value={status} options={ROOM_STATUS as Record<RoomStatus, string>} onChange={setStatus} />
+          <Combo id="r-status" value={status} options={ROOM_STATUS as Record<RoomStatus, string>} onChange={pickStatus} />
           {isNew && status === "dang_o" ? <small className="muted">Lưu phòng trước, rồi mở lại phòng để nhập khách đang ở, CCCD / hộ chiếu và hợp đồng.</small> : null}
-          {needTenant ? <small className="muted">Phòng chưa có hợp đồng: nhập người ở và hợp đồng ở mục phía dưới rồi bấm Lưu.</small> : null}
+          {canEdit && !isNew && mode === "thang" && hasContract === false && !isHome && room.status !== "dang_o"
+            ? <small className="muted">Chọn "Đang cho thuê" để mở bảng Cho thuê phòng. Phòng chuyển khi khách trả đủ tiền cọc và tiền phòng.</small> : null}
           {!canEdit && status === "dang_o" && room.status !== "dang_o" ? <small style={{ color: "var(--danger)" }}>Chỉ sale phụ trách toà, Giám sát hoặc Quản lý lập hợp đồng để chuyển phòng sang "Đang cho thuê".</small> : null}
         </label>
+        {pending.length ? (
+          <section className="lease-pending" aria-label="Hồ sơ chờ thanh toán">
+            <b className="small">Hồ sơ cho thuê chờ khách trả tiền</b>
+            {pending.map((c) => (
+              <div key={c.id} className="row">
+                <span className="small">{c.tenants?.full_name ?? "Khách"} · từ {c.start_date.split("-").reverse().join("/")} · {vnd(c.rent_amount)}{c.profiles?.full_name ? ` · ${c.profiles.full_name}` : ""}</span>
+                {canEdit ? <button type="button" className="btn secondary sm" onClick={() => onLease(c.id)}>Mở tiếp</button> : null}
+              </div>
+            ))}
+          </section>
+        ) : null}
         {canEdit ? (
           <>
             <div className="row" style={{ alignItems: "flex-start" }}>
@@ -592,71 +477,6 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
           <FileGallery owner={{ kind: "anh_phong", buildingId: building.id, roomId: room.id! }} title="Ảnh phòng" pdf={false} cover
             hint={'Ảnh có nhãn "Đại diện" dùng làm ảnh chính của phòng.'} canUpload={canEdit} canDelete={canEdit} />
         ) : null}
-        {needTenant ? (
-          <section className="fg" aria-label="Khách đang ở">
-            <b>Người ở và hợp đồng</b>
-            <p className="muted small" style={{ margin: 0 }}>Phòng ở bao nhiêu người thì đăng ký đủ bấy nhiêu người, mỗi người đủ giấy tờ: CCCD (số + ảnh 2 mặt) hoặc hộ chiếu với khách nước ngoài (số, quốc tịch + ảnh trang thông tin). Tiền nước tính theo số người đăng ký.{maxPeople != null ? ` Phòng này tối đa ${maxPeople} người.` : ""}</p>
-            {people.map((x, i) => (
-              <fieldset key={x.key} className="occ-person stack">
-                <legend className="row" style={{ justifyContent: "space-between", width: "100%", flexWrap: "nowrap" }}>
-                  <b>Người ở {i + 1}{x.key === repKey ? " · Đại diện" : ""}</b>
-                  {people.length > 1 ? <button type="button" className="btn ghost sm" onClick={() => removePerson(x.key)} disabled={!!done.current.tenants[x.key]}>Bỏ</button> : null}
-                </legend>
-                <label className="row" style={{ flexWrap: "nowrap" }}>
-                  <input type="radio" name="r-rep" checked={x.key === repKey} onChange={() => setRepKey(x.key)} disabled={!!done.current.contract} />
-                  <span className="small">Khách đại diện: đứng tên hợp đồng{makeAcc ? ", được tạo tài khoản app" : ""}</span>
-                </label>
-                <label className="field"><span>Họ tên *</span><input className="input" value={x.name} onChange={(e) => setPerson(x.key, { name: e.target.value })} /></label>
-                <label className="field"><span>Số điện thoại{x.key === repKey && makeAcc ? " * (đăng nhập app)" : ""}</span><input className="input" inputMode="tel" value={x.phone} onChange={(e) => setPerson(x.key, { phone: e.target.value })} /></label>
-                <label className="field"><span>Giấy tờ</span>
-                  <Combo value={x.idType} options={ID_TYPES} label={`Giấy tờ người ở ${i + 1}`} disabled={!!done.current.tenants[x.key]}
-                    onChange={(k) => setPerson(x.key, { idType: k, idNo: "", photos: {} })} /></label>
-                <div className="row" style={{ alignItems: "flex-start" }}>
-                  {x.idType === "passport" ? <label className="field" style={{ flex: "1 1 150px" }}><span>Quốc tịch *</span><input className="input" value={x.nationality} onChange={(e) => setPerson(x.key, { nationality: e.target.value })} placeholder="VD: Hàn Quốc" /></label> : null}
-                  <label className="field" style={{ flex: "1 1 150px" }}><span>Số {ID_NAME[x.idType]} *</span>
-                    <input className="input num" inputMode={x.idType === "passport" ? "text" : "numeric"} autoCapitalize="characters" value={x.idNo}
-                      onChange={(e) => setPerson(x.key, { idNo: x.idType === "passport" ? e.target.value.toUpperCase() : e.target.value.replace(/[^\d\s]/g, "") })}
-                      placeholder={x.idType === "passport" ? "VD: M12345678" : "12 chữ số"} /></label>
-                </div>
-                <div className="row" style={{ alignItems: "flex-start" }}>
-                  {ID_PHOTOS[x.idType].map((ph) => (
-                    <label key={ph.label} className="field" style={{ flex: "1 1 150px" }}><span>Ảnh {ph.text.toLowerCase()}{ph.required ? " *" : " (nếu có)"}</span>
-                      <input className="input" type="file" accept="image/*" onChange={(e) => setPerson(x.key, { photos: { ...x.photos, [ph.label]: e.target.files?.[0] ?? null } })} />
-                      {x.photos[ph.label] ? <small className="muted">{x.photos[ph.label]!.name}</small> : null}</label>
-                  ))}
-                </div>
-              </fieldset>
-            ))}
-            {maxPeople == null || people.length < maxPeople
-              ? <button type="button" className="btn secondary sm" onClick={() => setPeople([...people, newPerson()])}>+ Thêm người ở</button>
-              : <small className="muted">Đã đủ số người tối đa của phòng.</small>}
-            <label className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
-              <input type="checkbox" checked={makeAcc} onChange={(e) => setMakeAcc(e.target.checked)} style={{ marginTop: 4 }} disabled={!!done.current.acc} />
-              <span className="small">Tạo tài khoản app khách hàng cho khách đại diện (đăng nhập bằng SĐT, xem thông tin phòng, gửi phản ánh).</span>
-            </label>
-            {makeAcc ? (
-              <label className="field"><span>Mật khẩu tạm cho khách</span>
-                <div className="row" style={{ flexWrap: "nowrap" }}>
-                  <input className="input mono" value={accPw} onChange={(e) => setAccPw(e.target.value)} minLength={6} />
-                  <button type="button" className="btn secondary sm" onClick={() => setAccPw(tempPassword())}>Tạo mới</button>
-                </div>
-                <small className="muted">Lưu xong app hiện tin nhắn tài khoản để copy gửi khách. Lần đầu đăng nhập khách phải đổi mật khẩu.</small></label>
-            ) : null}
-            <label className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
-              <input id="r-tconsent" type="checkbox" checked={tConsent} onChange={(e) => setTConsent(e.target.checked)} style={{ marginTop: 4 }} />
-              <span className="small">Tất cả khách trong phòng đã được thông báo và đồng ý để công ty lưu số và ảnh CCCD / hộ chiếu nhằm quản lý lưu trú, khai báo tạm trú, lập hợp đồng.</span>
-            </label>
-            <ContractTerm idPrefix="r-c" start={cStart} end={cEnd} onStart={setCStart} onEnd={setCEnd} />
-            {mode === "thang" ? <ElecStartField buildingId={building.id} value={elecStart} onChange={setElecStart} idPrefix="r-c" disabled={!!done.current.contract} /> : null}
-            <div className="row" style={{ alignItems: "flex-start" }}>
-              <label className="field" style={{ flex: "1 1 150px" }}><span>Giá thuê / tháng *</span><input id="r-crent" className="input num" inputMode="decimal" value={cRent} onChange={(e) => setCRent(e.target.value)} /></label>
-              <label className="field" style={{ flex: "1 1 150px" }}><span>Tiền cọc</span><input id="r-cdep" className="input num" inputMode="decimal" value={cDep} onChange={(e) => setCDep(e.target.value)} /></label>
-            </div>
-            <label className="field"><span>File hợp đồng * (ảnh chụp hoặc PDF)</span>
-              <input id="r-cfile" className="input" type="file" multiple accept="image/*,application/pdf" onChange={(e) => setFContract([...(e.target.files ?? [])])} />
-              {fContract.length ? <small className="muted">{fContract.map((f) => f.name).join(", ")}</small> : null}</label>
-          </section>
-        ) : null}
         <label className="field"><span>Ghi chú</span>
           <textarea id="r-note" className="input" style={{ minHeight: 60 }} value={note} onChange={(e) => setNote(e.target.value)} />
           {canEdit ? <small className="muted">Phòng công ty cho nhân viên ở: ghi HOME ở đầu ghi chú để không phải nhập khách và hợp đồng.</small> : null}</label>
@@ -673,9 +493,8 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
           ) : <button type="button" className="btn ghost" style={{ color: "var(--danger)" }} onClick={() => setConfirmDel(true)}>Xoá phòng</button>
         ) : null}
       </form>
-      )}
-      {!isNew && !cred && room.id ? <RelatedPanel type="room" id={room.id} title={`Liên quan tới phòng ${room.code}`} bare /> : null}
-      {!isNew && !cred && room.id && (room.rent_mode ?? "thang") === "thang" ? <RoomElec buildingId={building.id} roomId={room.id} roomCode={room.code ?? ""} /> : null}
+      {!isNew && room.id ? <RelatedPanel type="room" id={room.id} title={`Liên quan tới phòng ${room.code}`} bare /> : null}
+      {!isNew && room.id && (room.rent_mode ?? "thang") === "thang" ? <RoomElec buildingId={building.id} roomId={room.id} roomCode={room.code ?? ""} /> : null}
     </Sheet>
   );
 }

@@ -281,7 +281,7 @@ export function TenantDetail() {
                   <div className="name">Phòng {c.rooms?.code ?? "?"}{c.code ? ` · ${c.code}` : ""}</div>
                   <div className="sub">{ddmmyyyy(c.start_date)} → {c.end_date ? ddmmyyyy(c.end_date) : "không thời hạn"} · {vnd(c.rent_amount)}/tháng</div>
                 </div>
-                <span className={`tag ${c.status === "hieu_luc" ? "st-ok" : ""}`}>{c.status === "hieu_luc" ? "Hiệu lực" : c.status === "da_ket_thuc" ? "Đã kết thúc" : "Đã huỷ"}</span>
+                <span className={`tag ${c.status === "hieu_luc" ? "st-ok" : ""}`}>{c.status === "hieu_luc" ? "Hiệu lực" : c.status === "da_ket_thuc" ? "Đã kết thúc" : c.status === "cho_thanh_toan" ? "Chờ thanh toán" : "Đã huỷ"}</span>
               </Link>
             ))}
           </section>

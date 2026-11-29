@@ -16,7 +16,7 @@ const STATUS_TEXT: Record<string, string> = {
   nhap: "Nháp", cho_duyet: "Chờ duyệt", da_duyet: "Đã duyệt", hoan_tat: "Hoàn tất", tu_choi: "Từ chối", tra_lai: "Trả lại",
   cho_cong_ty: "Chờ công ty", cho_khach: "Chờ khách", dong: "Đã đóng",
   trong: "Trống", dang_o: "Đang cho thuê", dang_sua: "Đang sửa", giu_cho: "Giữ chỗ",
-  hieu_luc: "Hiệu lực", da_ket_thuc: "Đã kết thúc",
+  hieu_luc: "Hiệu lực", da_ket_thuc: "Đã kết thúc", cho_thanh_toan: "Chờ thanh toán",
   moi: "Mới", da_goi: "Đã gọi", da_xem: "Đã xem", khong_den: "Không đến", da_thue: "Đã thuê", huy: "Huỷ",
 };
 function statusText(t: LinkType, s: string | null): string {

@@ -20,12 +20,12 @@ import "../files.css";
 type Contract = {
   id: string; code: string | null; room_id: string; building_id: string; tenant_id: string; start_date: string; end_date: string | null;
   rent_amount: number; deposit_amount: number; deposit_status: "chua_thu" | "da_thu" | "da_hoan"; billing_day: number;
-  status: "hieu_luc" | "da_ket_thuc" | "da_huy"; sign_method: "giay" | "dien_tu" | null; signed_on: string | null; note: string | null;
+  status: "hieu_luc" | "da_ket_thuc" | "da_huy" | "cho_thanh_toan"; sign_method: "giay" | "dien_tu" | null; signed_on: string | null; note: string | null;
   vehicles: number;
   elec_start: number | null; elec_start_photo_path: string | null; elec_start_photo_store: "r2" | "supabase" | null; elec_start_photo_thumb: boolean; elec_start_taken_at: string | null;
   rooms: { code: string } | null; tenants: { full_name: string } | null;
 };
-const ST: Record<Contract["status"], string> = { hieu_luc: "Hiệu lực", da_ket_thuc: "Đã kết thúc", da_huy: "Đã huỷ" };
+const ST: Record<Contract["status"], string> = { hieu_luc: "Hiệu lực", da_ket_thuc: "Đã kết thúc", da_huy: "Đã huỷ", cho_thanh_toan: "Chờ thanh toán" };
 const DEP: Record<Contract["deposit_status"], string> = { chua_thu: "Chưa thu cọc", da_thu: "Đã thu cọc", da_hoan: "Đã hoàn cọc" };
 const SIGN = { giay: "Ký giấy", dien_tu: "Ký điện tử" } as const;
 const SELECT = "*, rooms(code), tenants(full_name)";
@@ -59,7 +59,7 @@ export default function Contracts() {
   return (
     <>
       <TopBar title={`Hợp đồng · ${building.code}`} back={`/toa/${building.id}`}
-        action={canEdit ? <button className="tb-action" onClick={() => setAdding(true)}>+ Hợp đồng</button> : null} />
+        action={isManager ? <button className="tb-action" onClick={() => setAdding(true)} title="Nhập hợp đồng khách đang ở từ trước. Khách mới cho thuê ở bảng phòng.">+ Hợp đồng có sẵn</button> : null} />
       <main className="main stack">
         <div className="chips" role="group" aria-label="Lọc hợp đồng">
           <button className="chip" aria-pressed={!all && !noEnd} onClick={() => { setAll(false); setNoEnd(false); }}>Đang hiệu lực<span className="n">{list.filter((c) => c.status === "hieu_luc").length}</span></button>
