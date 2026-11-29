@@ -59,6 +59,9 @@ export default function LeasePanel({ buildingId }: { buildingId: string }) {
             {lease?.lease_end ? ` · hết hạn ${ddmmyyyy(lease.lease_end)}` : ""}{daysLeft != null && daysLeft <= 90 ? (daysLeft < 0 ? " · ĐÃ HẾT HẠN" : ` · còn ${daysLeft} ngày`) : ""}</small></span>
         <span aria-hidden="true">{open ? "▲" : "▼"}</span>
       </button>
+      {can.edit && !cur ? (
+        <button type="button" className="btn sm" onClick={() => setAddRent(true)}>Nhập tiền thuê toà hằng tháng</button>
+      ) : null}
       {open ? (
         <>
           <dl className="kv" style={{ margin: 0 }}>
