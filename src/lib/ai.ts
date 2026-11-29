@@ -99,3 +99,11 @@ export const AI_SUGGEST = [
   "Chi phí tháng này so với tháng trước thế nào?",
   "Dự án nào đang chậm tiến độ?",
 ];
+
+/** Báo cáo kinh doanh theo kỳ (tháng / quý / năm), lưu lại theo kỳ + phạm vi lọc */
+export type BizAiReq = {
+  kind: "thang" | "quy" | "nam"; key: string; label: string; from: string; to: string; prev_from: string; prev_to: string;
+  scope: string; scope_label: string; buildings: string[]; force?: boolean;
+};
+export const bizAi = (r: BizAiReq) =>
+  call<{ answer: AiAnswer; created_at: string; cached: boolean }>({ mode: "biz", ...r });

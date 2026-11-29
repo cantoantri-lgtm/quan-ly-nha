@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactElement } from "react";
+import { useSearchParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
 import { ddmm, ddmmyyyy } from "../lib/dates";
@@ -7,6 +8,7 @@ import { weeklyAi, type AiAnswer } from "../lib/ai";
 import { TopBar } from "../components/ui";
 import { AiAnswerView, Spark } from "../components/AiAnswer";
 import { AiChat } from "../components/AiChat";
+import { BizReport } from "../components/BizReport";
 import "../ai.css";
 
 type Period = "ngay" | "tuan" | "thang" | "quy";
@@ -32,6 +34,24 @@ function change(now: number, prev: number, label: string, upGood = true) {
 }
 
 export default function AiReport() {
+  const [sp, setSp] = useSearchParams();
+  const tab = sp.get("tab") === "kd" ? "kd" : "tq";
+  const tabs = (
+    <div className="ai-period ai-tabs" role="tablist" aria-label="Loại báo cáo">
+      <button type="button" role="tab" aria-selected={tab === "tq"} aria-pressed={tab === "tq"} onClick={() => setSp({}, { replace: true })}>Tổng quan</button>
+      <button type="button" role="tab" aria-selected={tab === "kd"} aria-pressed={tab === "kd"} onClick={() => setSp({ tab: "kd" }, { replace: true })}>Báo cáo kinh doanh</button>
+    </div>
+  );
+  if (tab === "kd") return (
+    <div className="ai-page">
+      <TopBar title="Báo cáo AI" back="/" />
+      <main className="main ai-wrap">{tabs}<BizReport /></main>
+    </div>
+  );
+  return <Overview tabs={tabs} />;
+}
+
+function Overview({ tabs }: { tabs: ReactElement }) {
   const { toast } = useSession();
   const [period, setPeriod] = useState<Period>("thang");
   const [k, setK] = useState<Kpis | null>(null);
@@ -71,6 +91,7 @@ export default function AiReport() {
     <div className="ai-page">
       <TopBar title="Báo cáo AI" back="/" />
       <main className="main ai-wrap">
+        {tabs}
         <div className="ai-bar">
           <div className="ai-period" role="group" aria-label="Kỳ báo cáo">
             {PERIODS.map(([p, l]) => <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)}>{l}</button>)}

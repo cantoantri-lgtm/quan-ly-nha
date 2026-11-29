@@ -368,3 +368,12 @@ textarea.input { min-height: 84px; resize: vertical; line-height: 1.45; }
 .perm-l1 { color: var(--ink); background: var(--brand-soft); }
 .perm-l2 { color: var(--brand); font-weight: 700; }
 .tag.perm-l2 { border-color: var(--brand-line); }
+
+/* Màu phân loại cho biểu đồ (thứ tự cố định, đã kiểm mù màu). Sáng / tối chọn riêng. */
+:root {
+  --cat-1: #257de0; --cat-2: #f47230; --cat-3: #00b894; --cat-4: #f2a600; --cat-5: #ee7fac; --cat-6: #008a17;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #d28e05; --cat-5: #e24d8b; --cat-6: #0aac23; }
+}
+:root[data-theme="dark"] { --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #d28e05; --cat-5: #e24d8b; --cat-6: #0aac23; }

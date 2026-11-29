@@ -4,6 +4,7 @@
 // Không gửi tên/điện thoại/CCCD khách thuê, không gửi lương.
 // Body: { mode: "chat", question, chat_id?, context?: { building?, project?, label? } }
 //       { mode: "weekly", force? }
+//       { mode: "biz", kind, key, label, from, to, prev_from, prev_to, scope, scope_label, buildings?, force? } (Báo cáo kinh doanh)
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const cors = {
@@ -233,9 +234,11 @@ Deno.serve(async (req) => {
   if (!key) return json({ error: "Tính năng chưa bật: cần cài khoá Gemini (GEMINI_API_KEY) trên Supabase.", code: "no_key" }, 503);
 
   let body: { mode?: string; question?: string; chat_id?: string; force?: boolean;
-    context?: { building?: string; project?: string; label?: string } };
+    context?: { building?: string; project?: string; label?: string };
+    kind?: string; key?: string; label?: string; from?: string; to?: string; prev_from?: string; prev_to?: string;
+    scope?: string; scope_label?: string; buildings?: string[] };
   try { body = await req.json(); } catch { return json({ error: "Dữ liệu gửi lên không hợp lệ" }, 400); }
-  const mode = body.mode === "weekly" ? "weekly" : "chat";
+  const mode = body.mode === "weekly" ? "weekly" : body.mode === "biz" ? "biz" : "chat";
   const today = vnToday();
 
   try {
@@ -258,6 +261,73 @@ ${RULES}`;
         .select("week_start,created_at").single();
       if (error) console.error("luu ai_reports", error.message);
       return json({ week_start: week, created_at: saved?.created_at ?? new Date().toISOString(), answer, cached: false });
+    }
+
+    // ---------- Báo cáo kinh doanh theo kỳ (tháng / quý / năm) ----------
+    if (mode === "biz") {
+      const kind = ["thang", "quy", "nam"].includes(String(body.kind)) ? String(body.kind) : "thang";
+      const pkey = String(body.key ?? "").slice(0, 20);
+      const scope = String(body.scope ?? "").slice(0, 400);
+      const iso = /^\d{4}-\d{2}-\d{2}$/;
+      if (!pkey || ![body.from, body.to, body.prev_from, body.prev_to].every((d) => iso.test(String(d)))) return json({ error: "Kỳ báo cáo không hợp lệ" }, 400);
+      if (!body.force) {
+        const { data: old } = await db.from("ai_biz_reports").select("content,created_at").eq("period_kind", kind).eq("period_key", pkey).eq("scope", scope).maybeSingle();
+        if (old) return json({ answer: old.content, created_at: old.created_at, cached: true });
+      }
+      const pick = new Set((body.buildings ?? []).map(String));
+      const load = async (f: string, t: string) => {
+        const { data, error } = await db.rpc("biz_report", { p_from: f, p_to: t });
+        if (error) throw new Error("db:" + error.message);
+        return ((data ?? []) as Record<string, unknown>[]).filter((r) => !pick.size || pick.has(String(r.building_id)));
+      };
+      const [cur, prev] = await Promise.all([load(body.from!, body.to!), load(body.prev_from!, body.prev_to!)]);
+      const n = (v: unknown) => Number(v ?? 0);
+      const sumBy = (rows: Record<string, unknown>[], keyOf: (r: Record<string, unknown>) => string, label: (r: Record<string, unknown>) => string) => {
+        const m = new Map<string, Record<string, number | string>>();
+        const months = new Set(rows.map((r) => String(r.month)));
+        const last = [...months].sort().pop();
+        for (const r of rows) {
+          const k = keyOf(r);
+          const o = m.get(k) ?? { ten: label(r), doanh_thu: 0, coc_tam_tinh: 0, chi_phi: 0, loi_nhuan: 0, cong_no_qua_han: 0, phong_thue_cuoi_ky: 0, phong_kinh_doanh: 0 };
+          o.doanh_thu = Number(o.doanh_thu) + n(r.revenue); o.coc_tam_tinh = Number(o.coc_tam_tinh) + n(r.revenue_deposit);
+          o.chi_phi = Number(o.chi_phi) + n(r.cost); o.loi_nhuan = Number(o.doanh_thu) - Number(o.chi_phi);
+          if (String(r.month) === last) {
+            o.cong_no_qua_han = Number(o.cong_no_qua_han) + n(r.overdue);
+            o.phong_thue_cuoi_ky = Number(o.phong_thue_cuoi_ky) + n(r.rooms_rented); o.phong_kinh_doanh = Number(o.phong_kinh_doanh) + n(r.rooms_total);
+          }
+          m.set(k, o);
+        }
+        return [...m.values()].map((o) => ({ ...o, lap_day_pct: Number(o.phong_kinh_doanh) ? Math.round(1000 * Number(o.phong_thue_cuoi_ky) / Number(o.phong_kinh_doanh)) / 10 : null }));
+      };
+      const all = (rows: Record<string, unknown>[]) => sumBy(rows, () => "all", () => "Tổng")[0] ?? null;
+      const data = {
+        ky: body.label, tu: body.from, den: body.to, pham_vi: body.scope_label || "Toàn công ty",
+        tong_ky_nay: all(cur), tong_ky_truoc: all(prev),
+        theo_thang: sumBy(cur, (r) => String(r.month), (r) => String(r.month).slice(0, 7)),
+        theo_toa: sumBy(cur, (r) => String(r.code), (r) => String(r.code)),
+        theo_sale: sumBy(cur, (r) => String(r.sale_name ?? "Chưa gán sale"), (r) => String(r.sale_name ?? "Chưa gán sale")),
+        theo_lead_sale: sumBy(cur, (r) => String(r.lead_name ?? "-"), (r) => String(r.lead_name ?? "-")),
+        ghi_chu: [
+          "Doanh thu gồm hoá đơn theo kỳ, thu khác và tiền cọc thu trong tháng (cọc đang TẠM tính như tiền phòng).",
+          "Tháng trước 11/2026 lấy số tổng trong sổ thu chi (BÁO CÁO TỔNG), chưa gồm hoa hồng, thưởng nóng; không có công nợ.",
+          "Chi phí gồm chi phí toà và tiền thuê toà hằng tháng.",
+        ],
+      };
+      const system = `Bạn là chuyên viên phân tích kinh doanh của Next Vision (thương hiệu cho thuê Next Living), cho thuê căn hộ dịch vụ tại TP.HCM. Hôm nay ${today}.
+Nhiệm vụ: viết BÁO CÁO KINH DOANH kỳ ${body.label} cho chủ doanh nghiệp, phạm vi: ${data.pham_vi}.
+summary: 3 câu, nêu doanh thu, lợi nhuận, lấp đầy và so với kỳ trước (nếu kỳ trước có số). kpis: doanh thu, lợi nhuận, lấp đầy, công nợ quá hạn.
+causes: vì sao toà hoặc sale tốt/kém (lấp đầy thấp, chi phí thuê cao so với doanh thu, công nợ dồn, cọc làm doanh thu tháng cao bất thường…).
+solutions: việc cụ thể theo toà hoặc theo sale, có số. chart: type "none" (trang đã có biểu đồ).
+Văn viết thẳng, câu ngắn, không sáo rỗng, không mở đầu kiểu "Trong kỳ này". Không dùng gạch ngang dài.
+${RULES}`;
+      const contents = [{ role: "user", parts: [{ text: `DỮ LIỆU (JSON):\n${JSON.stringify(data)}\n\nViết báo cáo kinh doanh.` }] }];
+      const { model, data: out } = await callGemini(key, contents, system);
+      const answer = { ...clean(out), as_of: today, model };
+      const { data: saved, error } = await db.from("ai_biz_reports")
+        .upsert({ period_kind: kind, period_key: pkey, scope, content: answer, created_by: me.id, created_at: new Date().toISOString() }, { onConflict: "period_kind,period_key,scope" })
+        .select("created_at").single();
+      if (error) console.error("luu ai_biz_reports", error.message);
+      return json({ answer, created_at: saved?.created_at ?? new Date().toISOString(), cached: false });
     }
 
     // ---------- Hỏi đáp ----------
