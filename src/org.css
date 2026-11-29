@@ -119,3 +119,4 @@
 .org-person.st-tap_su, .org-person.st-thu_viec { border-left-color: var(--s-doing); }
 .ot-person.st-tap_su, .ot-person.st-thu_viec { border-style: dashed; border-left-style: solid; border-left-color: var(--s-doing); }
 .org-hint { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--grid-zebra); grid-column: 1 / -1; }
+.ot-owner .btn.ghost { color: inherit; border-color: currentColor; margin-top: 4px; }

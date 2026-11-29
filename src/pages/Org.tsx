@@ -26,6 +26,9 @@ const rowOf = (s: Staff) => ({
   trial_end: s.status === "tap_su" || s.status === "thu_viec" ? s.trial_end ?? null : null,
 });
 
+/** Vị trí Giám đốc / Chủ doanh nghiệp: nhận theo tên vị trí, không theo tên người (tên người đổi khi gán tài khoản) */
+const isOwner = (s: { position: string | null }) => /^giám đốc/i.test((s.position ?? "").trim());
+
 export default function Org() {
   const { myStaff, people, toast, isFlowAdmin, can } = useSession();
   // Bảng phân quyền: Sơ đồ công ty (so_do) và Bảng lương (luong) tách riêng. CSDL chặn thật (RLS)
@@ -74,13 +77,13 @@ export default function Org() {
 
   const payOf = (id: string) => pay.find((x) => x.staff_id === id)?.base_salary ?? null;
   const counts = useMemo(() => ({
-    co: staff.filter((s) => STAFFED.has(s.status) && s.person_name !== "Chủ doanh nghiệp").length,
+    co: staff.filter((s) => STAFFED.has(s.status) && !isOwner(s)).length,
     thu: staff.filter((s) => s.status === "tap_su" || s.status === "thu_viec").length,
     tuyen: staff.filter((s) => s.status === "tuyen").length,
     ngoai: staff.filter((s) => s.status === "thue_ngoai").length,
   }), [staff]);
   const deputies = staff.filter((s) => s.level === 4);
-  const owner = staff.find((s) => s.person_name === "Chủ doanh nghiệp");
+  const owner = staff.find(isOwner);
   const accountName = (id: string | null) => people.find((p) => p.id === id)?.full_name;
 
   function open(s: Staff | null, dept?: string, profileId?: string) {
@@ -233,7 +236,7 @@ export default function Org() {
     </li>
   );
 
-  const unplaced = staff.filter((x) => !x.department_id && x.level !== 4 && x.person_name !== "Chủ doanh nghiệp");
+  const unplaced = staff.filter((x) => !x.department_id && x.level !== 4 && !isOwner(x));
   const deputyIds = new Set(deputies.map((d) => d.id));
   const branches: { key: string; dep: Staff | null; depts: Dept[] }[] = [
     ...deputies.map((dep) => ({ key: dep.id, dep, depts: depts.filter((d) => d.head_staff_id === dep.id) })),
@@ -288,7 +291,10 @@ export default function Org() {
         <div className="otree-wrap">
           <ul className="ot">
             <li>
-              <div className="ot-node ot-owner"><b>{owner?.person_name ?? "Chủ doanh nghiệp"}</b><span>Giám đốc / Chủ doanh nghiệp</span></div>
+              <div className="ot-node ot-owner">
+                <b>{owner?.person_name ?? "Chủ doanh nghiệp"}</b><span>Giám đốc / Chủ doanh nghiệp</span>
+                {canEdit && owner ? <button className="btn ghost sm" onClick={() => open(owner)} aria-label="Sửa vị trí Giám đốc">Sửa</button> : null}
+              </div>
               <ul>
                 {branches.map((br) => (
                   <li key={br.key}>
