@@ -106,7 +106,7 @@ function NewContract({ buildingId, onClose, onSaved }: { buildingId: string; onC
   const [end, setEnd] = useState("");
   const [rent, setRent] = useState("");
   const [deposit, setDeposit] = useState("");
-  const [billing, setBilling] = useState("5");
+  const [billing, setBilling] = useState("3");
   const [vehicles, setVehicles] = useState("0");
   const [sign, setSign] = useState<"" | "giay" | "dien_tu">("");
   const [busy, setBusy] = useState(false);
@@ -140,7 +140,7 @@ function NewContract({ buildingId, onClose, onSaved }: { buildingId: string; onC
     setBusy(true);
     const { data, error } = await supabase.from("contracts").insert({
       room_id: roomId, tenant_id: tenantId, code: code.trim() || null, start_date: start, end_date: end || null,
-      rent_amount: rentN, deposit_amount: depN, billing_day: Number(billing) || 5, vehicles: Number(vehicles) || 0,
+      rent_amount: rentN, deposit_amount: depN, billing_day: Number(billing) || 3, vehicles: Number(vehicles) || 0,
       sign_method: sign || null, signed_on: sign ? start : null, ...elecStartColumns(elecStart),
     }).select("id").single();
     setBusy(false);

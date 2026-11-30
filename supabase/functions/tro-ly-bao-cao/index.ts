@@ -288,11 +288,11 @@ ${RULES}`;
         const last = [...months].sort().pop();
         for (const r of rows) {
           const k = keyOf(r);
-          const o = m.get(k) ?? { ten: label(r), doanh_thu: 0, coc_tam_tinh: 0, chi_phi: 0, loi_nhuan: 0, cong_no_qua_han: 0, phong_thue_cuoi_ky: 0, phong_kinh_doanh: 0 };
-          o.doanh_thu = Number(o.doanh_thu) + n(r.revenue); o.coc_tam_tinh = Number(o.coc_tam_tinh) + n(r.revenue_deposit);
+          const o = m.get(k) ?? { ten: label(r), doanh_thu: 0, coc_nhan: 0, chi_phi: 0, loi_nhuan: 0, cong_no_qua_han: 0, phai_thu_chua_den_han: 0, phong_thue_cuoi_ky: 0, phong_kinh_doanh: 0 };
+          o.doanh_thu = Number(o.doanh_thu) + n(r.revenue); o.coc_nhan = Number(o.coc_nhan) + n(r.revenue_deposit);
           o.chi_phi = Number(o.chi_phi) + n(r.cost); o.loi_nhuan = Number(o.doanh_thu) - Number(o.chi_phi);
           if (String(r.month) === last) {
-            o.cong_no_qua_han = Number(o.cong_no_qua_han) + n(r.overdue);
+            o.cong_no_qua_han = Number(o.cong_no_qua_han) + n(r.overdue); o.phai_thu_chua_den_han = Number(o.phai_thu_chua_den_han) + n(r.due_soon);
             o.phong_thue_cuoi_ky = Number(o.phong_thue_cuoi_ky) + n(r.rooms_rented); o.phong_kinh_doanh = Number(o.phong_kinh_doanh) + n(r.rooms_total);
           }
           m.set(k, o);
@@ -308,7 +308,8 @@ ${RULES}`;
         theo_sale: sumBy(cur, (r) => String(r.sale_name ?? "Chưa gán sale"), (r) => String(r.sale_name ?? "Chưa gán sale")),
         theo_lead_sale: sumBy(cur, (r) => String(r.lead_name ?? "-"), (r) => String(r.lead_name ?? "-")),
         ghi_chu: [
-          "Doanh thu gồm hoá đơn theo kỳ, thu khác và tiền cọc thu trong tháng (cọc đang TẠM tính như tiền phòng).",
+          "Doanh thu = tiền THỰC THU trong tháng: hoá đơn tính theo ngày thu (hoá đơn tháng 12 gồm tiền phòng T12 và điện nước kỳ T11), phiếu thu khách, thu khác. Tiền cọc (coc_nhan) tách riêng, KHÔNG tính vào doanh thu.",
+          "Hạn thu ngày 3 hằng tháng. Chưa thu sau ngày 3 là công nợ quá hạn; ngày 1–3 là phải thu chưa đến hạn. Công nợ tháng đã qua chốt tại cuối tháng đó.",
           "Tháng trước 11/2026 lấy số tổng trong sổ thu chi (BÁO CÁO TỔNG), chưa gồm hoa hồng, thưởng nóng; không có công nợ.",
           "Chi phí gồm chi phí toà và tiền thuê toà hằng tháng.",
         ],
@@ -316,7 +317,7 @@ ${RULES}`;
       const system = `Bạn là chuyên viên phân tích kinh doanh của Next Vision (thương hiệu cho thuê Next Living), cho thuê căn hộ dịch vụ tại TP.HCM. Hôm nay ${today}.
 Nhiệm vụ: viết BÁO CÁO KINH DOANH kỳ ${body.label} cho chủ doanh nghiệp, phạm vi: ${data.pham_vi}.
 summary: 3 câu, nêu doanh thu, lợi nhuận, lấp đầy và so với kỳ trước (nếu kỳ trước có số). kpis: doanh thu, lợi nhuận, lấp đầy, công nợ quá hạn.
-causes: vì sao toà hoặc sale tốt/kém (lấp đầy thấp, chi phí thuê cao so với doanh thu, công nợ dồn, cọc làm doanh thu tháng cao bất thường…).
+causes: vì sao toà hoặc sale tốt/kém (lấp đầy thấp, chi phí thuê cao so với doanh thu, công nợ dồn, khách trả trễ sau ngày 3 làm doanh thu tháng thấp…).
 solutions: việc cụ thể theo toà hoặc theo sale, có số. chart: type "none" (trang đã có biểu đồ).
 Văn viết thẳng, câu ngắn, không sáo rỗng, không mở đầu kiểu "Trong kỳ này". Không dùng gạch ngang dài.
 ${RULES}`;

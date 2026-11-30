@@ -183,7 +183,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
     const rep = people.find((x) => x.key === repKey) ?? people[0];
     const fields = { start_date: cStart, end_date: cEnd, rent_amount: rentN, deposit_amount: depN };
     if (!id) {
-      const c = await supabase.from("contracts").insert({ room_id: room.id, tenant_id: D.tenants[rep.key].id, billing_day: 5, status: "cho_thanh_toan", ...fields }).select("id").single();
+      const c = await supabase.from("contracts").insert({ room_id: room.id, tenant_id: D.tenants[rep.key].id, billing_day: 3, status: "cho_thanh_toan", ...fields }).select("id").single();
       if (c.error) return stop(`Chưa lưu được hồ sơ: ${friendlyError(c.error)}`);
       id = c.data.id as string; setCid(id);
     } else {

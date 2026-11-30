@@ -15,7 +15,7 @@ type Row = {
   sale_id: string | null; sale_name: string | null; lead_id: string | null; lead_name: string | null;
   rooms_total: number; rooms_rented: number; revenue: number; revenue_rent: number; revenue_other: number;
   revenue_deposit: number; collected: number; cost: number; cost_ops: number; cost_rent: number;
-  overdue: number; overdue_n: number; source: string;
+  overdue: number; overdue_n: number; source: string; due_soon: number; due_soon_n: number;
 };
 type Kind = "thang" | "quy" | "nam";
 type Period = { kind: Kind; key: string; label: string; from: string; to: string; prevFrom: string; prevTo: string; months: string[]; prevMonths: string[] };
@@ -64,15 +64,15 @@ function money(n: number) {
 const pct = (a: number, b: number) => (b ? Math.round((1000 * a) / b) / 10 : null);
 const pctText = (v: number | null) => (v == null ? "–" : v.toLocaleString("vi-VN") + "%");
 
-type Agg = { revenue: number; deposit: number; cost: number; profit: number; overdue: number; overdueN: number; rented: number; total: number; active: number; last: string | null };
-/** Cộng dồn tiền cả kỳ; phòng, công nợ, số toà lấy theo tháng cuối có số liệu trong kỳ */
+type Agg = { revenue: number; deposit: number; cost: number; profit: number; overdue: number; overdueN: number; dueSoon: number; dueSoonN: number; rented: number; total: number; active: number; last: string | null };
+/** Cộng dồn tiền thực thu cả kỳ (không gồm cọc); phòng, công nợ, số toà lấy theo tháng cuối có số liệu trong kỳ */
 function agg(rows: Row[]): Agg {
   const last = rows.reduce<string | null>((x, r) => (!x || r.month > x ? r.month : x), null);
-  const a: Agg = { revenue: 0, deposit: 0, cost: 0, profit: 0, overdue: 0, overdueN: 0, rented: 0, total: 0, active: 0, last };
+  const a: Agg = { revenue: 0, deposit: 0, cost: 0, profit: 0, overdue: 0, overdueN: 0, dueSoon: 0, dueSoonN: 0, rented: 0, total: 0, active: 0, last };
   for (const r of rows) {
     a.revenue += Number(r.revenue); a.deposit += Number(r.revenue_deposit); a.cost += Number(r.cost);
     if (r.month === last) {
-      a.overdue += Number(r.overdue); a.overdueN += r.overdue_n;
+      a.overdue += Number(r.overdue); a.overdueN += r.overdue_n; a.dueSoon += Number(r.due_soon ?? 0); a.dueSoonN += r.due_soon_n ?? 0;
       if (r.active) { a.rented += r.rooms_rented; a.total += r.rooms_total; if (r.rooms_total > 0) a.active += 1; }
     }
   }
@@ -426,10 +426,10 @@ export function BizReport() {
 
       <div className="ai-cards biz-kpis">
         <article className="ai-card">
-          <small>Doanh thu</small>
+          <small>Doanh thu thực thu</small>
           <b className="num">{money(A.revenue)}</b>
           {dRev ? <span className={dRev.tone}>{dRev.text} so với kỳ trước</span> : <span>Chưa có kỳ trước để so</span>}
-          {A.deposit ? <em>Có {money(A.deposit)} tiền cọc tạm tính</em> : null}
+          {A.deposit ? <em>Cọc nhận {money(A.deposit)}, không tính vào doanh thu</em> : null}
         </article>
         <article className="ai-card">
           <small>Lợi nhuận</small>
@@ -447,7 +447,7 @@ export function BizReport() {
           <small>Công nợ quá hạn</small>
           <b className="num">{money(A.overdue)}</b>
           <span className={A.overdue > 0 ? "bad" : "good"}>{A.overdueN ? `${A.overdueN} hoá đơn` : "Không có hoá đơn quá hạn"}</span>
-          {A.last ? <em>Tính đến cuối {mLabel(A.last)}</em> : null}
+          {A.dueSoon ? <em>Chưa đến hạn (ngày 3): {money(A.dueSoon)} · {A.dueSoonN} hoá đơn</em> : A.last ? <em>Chốt cuối {mLabel(A.last)}, hạn thu ngày 3</em> : null}
         </article>
       </div>
 
@@ -520,7 +520,8 @@ export function BizReport() {
       </section>
 
       <footer className="biz-notes">
-        <p>Doanh thu gồm hoá đơn của kỳ, thu khác và tiền cọc nhận trong tháng. Tiền cọc đang tạm tính như tiền phòng.</p>
+        <p>Doanh thu là tiền thực thu trong tháng: hoá đơn tính theo ngày thu (hoá đơn tháng 12 gồm tiền phòng tháng 12 và điện nước kỳ 11), phiếu thu khách, thu khác. Tiền cọc tách riêng, không tính vào doanh thu.</p>
+        <p>Hạn thu ngày 3 hằng tháng. Chưa thu sau ngày 3 là công nợ quá hạn; công nợ tháng đã qua chốt tại cuối tháng. Tiền thu trước 01/11/2026 tính vào tháng 11.</p>
         <p>Tháng 10/2026 lấy số tổng trong sổ thu chi (chưa gồm hoa hồng, thưởng nóng) và chưa có công nợ.</p>
         <p>Chi phí gồm chi phí toà và tiền thuê toà hằng tháng. Toà đang sửa chữa không tính vào phòng kinh doanh.</p>
       </footer>

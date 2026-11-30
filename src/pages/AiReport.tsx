@@ -17,9 +17,10 @@ const PREV: Record<Period, string> = { ngay: "hôm qua", tuan: "tuần trước"
 
 type Kpis = {
   as_of: string; from: string; to: string;
-  revenue: { collected: number; collected_prev: number; invoiced: number };
+  revenue: { collected: number; collected_prev: number; invoiced: number; deposit?: number };
   occupancy: { rooms: number; occupied: number; vacant: number; expiring_30d: number; new_contracts: number };
   debt: { amount: number; invoices: number; over_15_days: number };
+  not_due?: { amount: number; invoices: number };
   costs: { amount: number; amount_prev: number; pending: number };
   projects: { running: number; late: number };
   tasks: { open: number; overdue: number; done: number };
@@ -102,10 +103,10 @@ function Overview({ tabs }: { tabs: ReactElement }) {
         {kErr ? <div className="error-box" role="alert">{kErr}</div> : null}
         <div className="ai-cards">
           <article className="ai-card">
-            <small>Doanh thu đã thu</small>
+            <small>Doanh thu thực thu</small>
             <b className="num">{k ? vndShort(k.revenue.collected) : "…"}</b>
             {rev ? <span className={rev.tone}>{rev.text}</span> : null}
-            {k ? <em>Hoá đơn lập trong kỳ: {vndShort(k.revenue.invoiced)}</em> : null}
+            {k ? <em>{k.revenue.deposit ? `Cọc nhận ${vndShort(k.revenue.deposit)} (không tính) · ` : ""}Hoá đơn lập trong kỳ: {vndShort(k.revenue.invoiced)}</em> : null}
           </article>
           <article className="ai-card">
             <small>Lấp đầy hiện tại</small>
@@ -117,7 +118,7 @@ function Overview({ tabs }: { tabs: ReactElement }) {
             <small>Công nợ quá hạn</small>
             <b className="num">{k ? vndShort(k.debt.amount) : "…"}</b>
             {k ? <span className={k.debt.amount > 0 ? "bad" : "good"}>{k.debt.invoices ? `${k.debt.invoices} hoá đơn` : "Không có hoá đơn quá hạn"}</span> : null}
-            {k && k.debt.over_15_days > 0 ? <em>Quá 15 ngày: {vndShort(k.debt.over_15_days)}</em> : null}
+            {k && (k.debt.over_15_days > 0 || k.not_due?.amount) ? <em>{[k.debt.over_15_days > 0 ? `Quá 15 ngày: ${vndShort(k.debt.over_15_days)}` : "", k.not_due?.amount ? `Chưa đến hạn (ngày 3): ${vndShort(k.not_due.amount)}` : ""].filter(Boolean).join(" · ")}</em> : null}
           </article>
           <article className="ai-card">
             <small>Chi phí đã duyệt</small>
