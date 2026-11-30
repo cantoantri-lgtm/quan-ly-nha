@@ -47,3 +47,5 @@
 .room-person:first-of-type { border-top: 0; }
 .room-person .btn.sm { justify-self: start; }
 .room-tag { margin-left: 6px; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--brand-soft); color: var(--brand); vertical-align: 1px; }
+.room-ok { color: var(--brand); }
+.room-miss { color: var(--late); }

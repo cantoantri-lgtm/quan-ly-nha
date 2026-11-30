@@ -13,16 +13,18 @@ type Contract = {
   id: string; code: string | null; tenant_id: string; start_date: string; end_date: string | null; rent_amount: number;
   deposit_amount: number | null; deposit_status: string | null; sign_method: string | null; prepaid_to: string | null;
 };
-type Occ = { tenant_id: string; move_in: string | null; tenants: { id: string; full_name: string; phone: string | null; id_type: IdType | null; id_number: string | null; nationality: string | null } | null };
+type Occ = { tenant_id: string; move_in: string | null; tenants: { id: string; full_name: string; phone: string | null; id_type: IdType | null; nationality: string | null } | null };
+type Tail = { id: string; id_tail: string | null; has_doc: boolean };
 
 const DEP: Record<string, string> = { chua_thu: "chưa thu", da_thu: "đã thu", da_hoan: "đã hoàn" };
 const SIGN: Record<string, string> = { giay: "Ký giấy", dien_tu: "Ký điện tử" };
-const mask = (s: string | null) => (!s ? "–" : s.length <= 6 ? s : `${s.slice(0, 3)}${"•".repeat(Math.max(3, s.length - 7))}${s.slice(-4)}`);
 
 export default function RoomLease({ buildingId, roomId, maxPeople, canEdit }: { buildingId: string; roomId: string; maxPeople: number | null; canEdit: boolean }) {
   const [c, setC] = useState<Contract | null | undefined>(undefined);
   const [occ, setOcc] = useState<Occ[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [tails, setTails] = useState<Record<string, Tail>>({});
+  const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const { data } = await supabase.from("contracts")
@@ -31,8 +33,16 @@ export default function RoomLease({ buildingId, roomId, maxPeople, canEdit }: { 
     const k = (data as Contract | null) ?? null;
     setC(k);
     if (!k) { setOcc([]); return; }
-    const o = await supabase.from("contract_occupants").select("tenant_id,move_in,tenants(id,full_name,phone,id_type,id_number,nationality)")
+    // Số giấy tờ bị khoá đọc trực tiếp: chỉ lấy 4 số cuối qua tenant_id_tail (SQL 127)
+    const o = await supabase.from("contract_occupants").select("tenant_id,move_in,tenants(id,full_name,phone,id_type,nationality)")
       .eq("contract_id", k.id).is("move_out", null).order("move_in");
+    if (o.error) { setErr(o.error.message); return; }
+    setErr(null);
+    const ids = ((o.data ?? []) as unknown as Occ[]).map((x) => x.tenant_id);
+    if (ids.length) {
+      const tl = await supabase.rpc("tenant_id_tail", { p_ids: ids });
+      setTails(Object.fromEntries(((tl.data ?? []) as Tail[]).map((x) => [x.id, x])));
+    }
     const list = ((o.data ?? []) as unknown as Occ[]).sort((a, b) => (a.tenant_id === k.tenant_id ? -1 : b.tenant_id === k.tenant_id ? 1 : 0));
     setOcc(list);
   }, [roomId]);
@@ -79,7 +89,9 @@ export default function RoomLease({ buildingId, roomId, maxPeople, canEdit }: { 
                     {t.phone ? <a href={`tel:${t.phone.replace(/\s/g, "")}`}>{t.phone}</a> : "Chưa có SĐT"}
                     {o.move_in ? ` · vào ${ddmmyyyy(o.move_in)}` : ""}
                   </div>
-                  <div className="small">{doc}: <span className="mono">{mask(t.id_number)}</span>{t.nationality ? ` · ${t.nationality}` : ""}</div>
+                  <div className="small">{doc}: {tails[t.id]?.id_tail ? <span className="mono">•••• {tails[t.id].id_tail}</span> : "chưa có số"}
+                    {tails[t.id] ? (tails[t.id].has_doc ? <span className="room-ok"> · đủ ảnh</span> : <span className="room-miss"> · thiếu ảnh</span>) : null}
+                    {t.nationality ? ` · ${t.nationality}` : ""}</div>
                 </div>
                 <Link className="btn ghost sm" to={`/khach/${t.id}`}>Hồ sơ</Link>
               </div>
@@ -92,7 +104,7 @@ export default function RoomLease({ buildingId, roomId, maxPeople, canEdit }: { 
             </div>
           );
         })}
-        {!occ.length ? <p className="muted small">Hợp đồng chưa ghi người ở.</p> : null}
+        {err ? <div className="error-box small">Không tải được danh sách khách: {err}</div> : !occ.length ? <p className="muted small">Hợp đồng chưa ghi người ở.</p> : null}
         <VehiclesPanel contractId={c.id} active canEdit={canEdit} onChanged={() => undefined} />
       </section>
     </>
