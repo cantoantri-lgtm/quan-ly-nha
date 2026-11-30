@@ -2,6 +2,7 @@ import { Link, useLocation } from "react-router-dom";
 import { useSession } from "../lib/session";
 import { webCfg, webShow, webText } from "./webApi";
 import { otherLangPath, useLang, useT, webPath } from "./i18n";
+import { WEB_BRAND, WEB_LOGO, WEB_LOGO_WHITE } from "./brand";
 
 export const WebIcon = {
   photo: (s = 40) => <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 15l5-5 4 4 3-3 6 6" /><circle cx="16" cy="8.5" r="1.5" /></svg>,
@@ -16,8 +17,8 @@ export function WebLogo() {
   const lang = useLang(), t = useT();
   return (
     <Link to={webPath(lang, "/phong")} aria-label={t("home_aria")}>
-      <img className="web-logo on-light" src="/logo-next-living-ngang.svg" alt="Next Living" />
-      <img className="web-logo on-dark" src="/logo-next-living-ngang-trang.svg" alt="" aria-hidden="true" />
+      <img className="web-logo on-light" src={WEB_LOGO} alt={WEB_BRAND} />
+      <img className="web-logo on-dark" src={WEB_LOGO_WHITE} alt="" aria-hidden="true" />
     </Link>
   );
 }
@@ -63,7 +64,7 @@ export function WebFooter() {
     <footer className="web-foot">
       <div className="web-wrap web-foot-cols">
         <div>
-          <img className="web-logo" src="/logo-next-living-ngang-trang.svg" alt="Next Living" />
+          <img className="web-logo" src={WEB_LOGO_WHITE} alt={WEB_BRAND} />
           <p style={{ marginTop: 12 }}>{webText("footer_note", lang)}</p>
           {c.address ? <p>{c.address}</p> : null}
           {c.hours && lang === "vi" ? <p>{c.hours}</p> : null}

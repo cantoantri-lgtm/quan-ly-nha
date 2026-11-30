@@ -32,7 +32,7 @@ const CHAT: TextField[] = [
   { k: "hotline_label", label: "Tên nút gọi Hotline", max: 40, ph: "Gọi thuê phòng" },
   { k: "hotline2", label: "Số gọi thứ hai", max: 16, ph: "0909 765 432" },
   { k: "hotline2_label", label: "Tên nút gọi số thứ hai", max: 40, ph: "Gọi hỗ trợ khách thuê" },
-  { k: "chat_greeting", label: "Lời chào trong khung nhắn tin", max: 160, area: true, ph: "Chào bạn! Để lại số điện thoại và tin nhắn, Next Living sẽ trả lời ở đây và gọi lại cho bạn." },
+  { k: "chat_greeting", label: "Lời chào trong khung nhắn tin", max: 160, area: true, ph: "Chào bạn! Để lại số điện thoại và tin nhắn, Neo Nestly sẽ trả lời ở đây và gọi lại cho bạn." },
 ];
 const EN: TextField[] = [
   { k: "eyebrow_en", label: "Dòng chữ nhỏ trên tiêu đề", max: 60, ph: WEB_DEFAULTS_EN.eyebrow },
@@ -52,7 +52,7 @@ const BLOCKS: { k: "show_features" | "show_buildings" | "show_app" | "show_brand
   { k: "show_features", label: "Khám phá mới", hint: "3 gợi ý tự lấy từ phòng trống: giá tốt, nhiều lựa chọn, có ban công" },
   { k: "show_buildings", label: "Toà nhà", hint: "Thẻ từng toà, bấm để lọc phòng của toà" },
   { k: "show_app", label: "App người thuê", hint: "Giới thiệu tài khoản app cho khách sau khi thuê" },
-  { k: "show_brands", label: "Hệ thương hiệu", hint: "Next Vision, Next Living và các thương hiệu khác" },
+  { k: "show_brands", label: "Hệ thương hiệu", hint: "Next Vision, Neo Nestly và các thương hiệu khác" },
 ];
 
 type RoomLite = { id: string; code: string; building_id: string; floor: number | null };

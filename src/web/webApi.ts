@@ -42,8 +42,8 @@ export const WEB_DEFAULTS = {
   title2: "dọn vào là ở.",
   subtitle: "Phòng và căn hộ dịch vụ ở trung tâm TP.HCM. Trống thật, cập nhật theo giờ.",
   footer_note: "Phòng và căn hộ dịch vụ ở trung tâm TP.HCM.",
-  seo_title: "Next Living · Phòng và căn hộ dịch vụ TP.HCM",
-  seo_desc: "Xem phòng trống, giá thuê, ảnh phòng và đặt lịch xem phòng Next Living tại TP.HCM.",
+  seo_title: "Neo Nestly · Phòng và căn hộ dịch vụ TP.HCM",
+  seo_desc: "Xem phòng trống, giá thuê, ảnh phòng và đặt lịch xem phòng Neo Nestly tại TP.HCM.",
 };
 export const WEB_DEFAULTS_EN: Record<keyof typeof WEB_DEFAULTS, string> = {
   eyebrow: "Serviced apartments · Ho Chi Minh City",
@@ -51,8 +51,8 @@ export const WEB_DEFAULTS_EN: Record<keyof typeof WEB_DEFAULTS, string> = {
   title2: "ready to move in.",
   subtitle: "Rooms and serviced apartments in central Ho Chi Minh City. Truly available, updated hourly.",
   footer_note: "Rooms and serviced apartments in central Ho Chi Minh City.",
-  seo_title: "Next Living · Rooms and serviced apartments in Ho Chi Minh City",
-  seo_desc: "See available rooms, prices and photos, and book a viewing with Next Living in Ho Chi Minh City.",
+  seo_title: "Neo Nestly · Rooms and serviced apartments in Ho Chi Minh City",
+  seo_desc: "See available rooms, prices and photos, and book a viewing with Neo Nestly in Ho Chi Minh City.",
 };
 type TextKey = keyof typeof WEB_DEFAULTS;
 

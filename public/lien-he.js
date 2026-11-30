@@ -1,4 +1,4 @@
-/* Next Living · Nút "Liên hệ" và khung nhắn tin cho website.
+/* Neo Nestly · Nút "Liên hệ" và khung nhắn tin cho website.
  * Dán vào website:  <script src="https://neo-nestly.vercel.app/lien-he.js" charset="utf-8" defer></script>
  * Website tiếng Anh: thêm data-lang="en" vào thẻ script (hoặc trang có <html lang="en">).
  * Nội dung (Messenger, Zalo, số gọi, giờ tư vấn, bật / tắt) chỉnh trong app: Quản trị → Cài đặt website → Nút Liên hệ.
@@ -15,23 +15,23 @@
   var EN = /^\/en\//.test(location.pathname) || (me && me.getAttribute("data-lang") === "en") ||
     (!(me && me.getAttribute("data-lang")) && /^en/i.test(document.documentElement.lang || ""));
   var L = EN ? {
-    btn: "CONTACT", title: "Contact us", chat: "Message Next Living", chatSub: "We reply during working hours", ms: "Messenger", zl: "Zalo",
+    btn: "CONTACT", title: "Contact us", chat: "Message Neo Nestly", chatSub: "We reply during working hours", ms: "Messenger", zl: "Zalo",
     call1: "Call to rent", call2: "Tenant support", rooms: "Available rooms", roomsSub: "Photos, prices and viewing bookings",
-    back: "Back", close: "Close", greet: "Hi! Leave your phone number and message. Next Living will reply here and call you back.",
+    back: "Back", close: "Close", greet: "Hi! Leave your phone number and message. Neo Nestly will reply here and call you back.",
     ended: "This conversation has ended. Send a new message to start again.", phone: "Mobile phone number *", phonePh: "e.g. 0909 123 456",
     name: "Your name", namePh: "Optional", msg: "Message *", msgPh: "Where would you like to live, what budget, when do you move in?",
     send: "Send", fresh: "New chat", privacy: "We only use your phone number to contact you about renting a room.",
     errPhone: "Please enter a 10-digit Vietnamese mobile number before sending.", errMsg: "Please enter a message.", errSend: "Could not send. Please try again in a few minutes.",
-    nl: "Next Living · ", locale: "en-GB", roomsPath: "/en/phong",
+    nl: "Neo Nestly · ", locale: "en-GB", roomsPath: "/en/phong",
   } : {
-    btn: "LIÊN HỆ", title: "Liên hệ để được tư vấn", chat: "Nhắn tin cho Next Living", chatSub: "Trả lời trong giờ làm việc", ms: "Liên hệ Messenger", zl: "Liên hệ Zalo",
+    btn: "LIÊN HỆ", title: "Liên hệ để được tư vấn", chat: "Nhắn tin cho Neo Nestly", chatSub: "Trả lời trong giờ làm việc", ms: "Liên hệ Messenger", zl: "Liên hệ Zalo",
     call1: "Gọi thuê phòng", call2: "Gọi hỗ trợ khách thuê", rooms: "Xem phòng trống", roomsSub: "Ảnh, giá và đặt lịch xem phòng",
-    back: "Quay lại", close: "Đóng", greet: "Chào bạn! Để lại số điện thoại và tin nhắn, Next Living sẽ trả lời ở đây và gọi lại cho bạn.",
+    back: "Quay lại", close: "Đóng", greet: "Chào bạn! Để lại số điện thoại và tin nhắn, Neo Nestly sẽ trả lời ở đây và gọi lại cho bạn.",
     ended: "Cuộc trò chuyện đã kết thúc. Gửi tin mới để bắt đầu lại.", phone: "Số điện thoại di động *", phonePh: "Ví dụ 0909 123 456",
     name: "Tên của bạn", namePh: "Không bắt buộc", msg: "Tin nhắn *", msgPh: "Bạn cần thuê phòng ở đâu, giá bao nhiêu, khi nào vào ở?",
-    send: "Gửi", fresh: "Cuộc mới", privacy: "Số điện thoại chỉ dùng để Next Living liên hệ lại về việc thuê phòng.",
+    send: "Gửi", fresh: "Cuộc mới", privacy: "Số điện thoại chỉ dùng để Neo Nestly liên hệ lại về việc thuê phòng.",
     errPhone: "Vui lòng nhập số điện thoại di động 10 số trước khi gửi.", errMsg: "Bạn chưa nhập tin nhắn.", errSend: "",
-    nl: "Next Living · ", locale: "vi-VN", roomsPath: "/phong",
+    nl: "Neo Nestly · ", locale: "vi-VN", roomsPath: "/phong",
   };
   var TK = "nl_chat_token";
   var store = {

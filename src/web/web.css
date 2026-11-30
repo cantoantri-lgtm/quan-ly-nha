@@ -12,7 +12,7 @@
 .web-eyebrow { font: 500 12px/1.4 var(--sans); letter-spacing: 2.5px; text-transform: uppercase; color: var(--web-green); }
 
 /* Logo theo chế độ sáng / tối */
-.web-logo { height: 36px; width: auto; display: block; }
+.web-logo { height: 44px; width: auto; display: block; }
 .web-logo.on-dark { display: none; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .web-logo.on-light { display: none; } :root:not([data-theme="light"]) .web-logo.on-dark { display: block; } }
 :root[data-theme="dark"] .web-logo.on-light { display: none; }

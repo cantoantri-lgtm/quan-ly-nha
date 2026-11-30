@@ -4,6 +4,7 @@ import { floorText, groupLabel, perText, shortAddr, typeGroup, usePhotoUrls, use
 import { dataText, millions, money, useLang, useT, webPath } from "./i18n";
 import { WebFooter, WebHeader, WebIcon, zaloHref } from "./WebShell";
 import { HeroSlides } from "./HeroSlides";
+import { WEB_BRAND } from "./brand";
 
 type Filter = { building: string; group: string; price: string; mode: string };
 const PRICES: [string, "price_any" | "price_lt7" | "price_7_10" | "price_gt10", (n: number) => boolean][] = [
@@ -209,7 +210,7 @@ export default function WebHome() {
       <section id="thuong-hieu" className="web-wrap web-sec" aria-labelledby="th-h">
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}><span className="web-eyebrow">Next Vision</span><h2 id="th-h">{t("brand_title")}</h2></div>
         <div className="web-grid">
-          <div className="web-brand"><b style={{ color: "var(--web-green)" }}>Next Living</b><span className="web-muted">{t("brand_living")}</span></div>
+          <div className="web-brand"><b style={{ color: "var(--web-green)" }}>{WEB_BRAND}</b><span className="web-muted">{t("brand_living")}</span></div>
           <div className="web-brand"><b style={{ color: "var(--web-title)" }}>Next Hub</b><span className="web-muted">{t("brand_hub")}</span></div>
           <div className="web-brand"><b style={{ color: "var(--web-title)" }}>Next Stay</b><span className="web-muted">{t("brand_stay")}</span></div>
         </div>
