@@ -19,6 +19,7 @@ import "../rooms.css";
 import RoomUtilities from "./RoomUtilities";
 import RoomElec from "../components/RoomElec";
 import LeaseWizard from "../components/LeaseWizard";
+import RoomLease from "../components/RoomLease";
 
 export type RoomStatus = "trong" | "dang_o" | "dang_sua" | "giu_cho";
 export type Room = {
@@ -426,6 +427,7 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
             ))}
           </section>
         ) : null}
+        <h3 className="room-h">Thông tin phòng</h3>
         {canEdit ? (
           <>
             <div className="row" style={{ alignItems: "flex-start" }}>
@@ -493,8 +495,10 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
           ) : <button type="button" className="btn ghost" style={{ color: "var(--danger)" }} onClick={() => setConfirmDel(true)}>Xoá phòng</button>
         ) : null}
       </form>
-      {!isNew && room.id ? <RelatedPanel type="room" id={room.id} title={`Liên quan tới phòng ${room.code}`} bare /> : null}
+      {/* Thứ tự: trạng thái → thông tin phòng → hợp đồng → khách thuê → đồng hồ điện → liên kết */}
+      {!isNew && room.id && hasContract ? <RoomLease buildingId={building.id} roomId={room.id} maxPeople={room.max_occupants ?? null} canEdit={canEdit} /> : null}
       {!isNew && room.id && (room.rent_mode ?? "thang") === "thang" ? <RoomElec buildingId={building.id} roomId={room.id} roomCode={room.code ?? ""} /> : null}
+      {!isNew && room.id ? <RelatedPanel type="room" id={room.id} title={`Liên kết của phòng ${room.code}`} bare /> : null}
     </Sheet>
   );
 }

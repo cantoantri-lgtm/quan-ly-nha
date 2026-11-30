@@ -32,3 +32,18 @@
   .lease-line .tag { grid-area: tag; } .lease-line > input:first-of-type { grid-area: label; }
   .lease-line > input.num { grid-area: amt; } .lease-line > button { grid-area: x; }
 }
+
+/* ---------- Bảng phòng: hợp đồng, khách thuê ---------- */
+.room-h { margin: 6px 0 0; font-size: 16px; }
+.room-sec { padding: 12px 14px; gap: 10px; }
+.room-sec-h { justify-content: space-between; flex-wrap: nowrap; }
+.room-sec h3 { margin: 0; font-size: 16px; }
+.room-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: 14px; }
+.room-dl dt { color: var(--muted); }
+.room-dl dd { margin: 0; }
+.room-dl small.warn { color: var(--today); }
+.room-dl small.bad { color: var(--late); }
+.room-person { display: grid; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
+.room-person:first-of-type { border-top: 0; }
+.room-person .btn.sm { justify-self: start; }
+.room-tag { margin-left: 6px; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--brand-soft); color: var(--brand); vertical-align: 1px; }
