@@ -8,6 +8,7 @@ import { Sheet, TopBar, Combo } from "../components/ui";
 import { meterPhotoUrls, uploadMeterPhoto, type MeterPhoto, type MeterReading } from "../lib/files";
 import { ID_TYPES, type IdType } from "../lib/idDoc";
 import { invMonth, loadCustInvoices, payHref, type CustInvoice } from "../lib/custInvoices";
+import FileGallery from "../components/FileGallery";
 import "../feedback.css";
 
 type Lease = {
@@ -103,6 +104,8 @@ export default function CustomerInfo() {
           {staff ? <button className="btn secondary sm" style={{ marginTop: 10 }} onClick={() => setSheet("lease")}>Cập nhật hợp đồng, cọc, đơn giá</button> : null}
         </section>
 
+        <Handover customerId={custId} />
+
         <section className="card" style={{ padding: 14 }}>
           <h2 className="small muted" style={{ margin: "0 0 6px" }}>Công nợ</h2>
           <p style={{ margin: 0 }}>Còn nợ: <b className="num" style={{ color: ov.debt > 0 ? "var(--danger)" : undefined }}>{vnd(ov.debt)}</b>
@@ -183,6 +186,25 @@ export default function CustomerInfo() {
       {staff ? <LeaseSheet open={sheet === "lease"} onClose={() => setSheet("")} customerId={custId} lease={L} onDone={() => { setSheet(""); load(); }} /> : null}
       {staff ? <StmtSheet open={sheet === "stmt"} onClose={() => setSheet("")} customerId={custId} onDone={() => { setSheet(""); load(); }} /> : null}
     </>
+  );
+}
+
+type HandoverInfo = { contract_id: string; building_id: string; room_code: string; start_date: string; handover_note: string | null; handover_at: string | null };
+
+/** Hiện trạng phòng lúc nhận (SQL 130): ảnh + ghi chú sale ghi khi cho thuê. Ảnh tự xoá khi tất toán cọc, ghi chú giữ lại. */
+function Handover({ customerId }: { customerId: string }) {
+  const [h, setH] = useState<HandoverInfo | null>(null);
+  useEffect(() => {
+    supabase.rpc("handover_info", { p_customer: customerId }).then(({ data }) => setH(((data as HandoverInfo[] | null) ?? [])[0] ?? null));
+  }, [customerId]);
+  if (!h || (!h.handover_note && !h.handover_at)) return null;
+  return (
+    <section className="card stack" style={{ padding: 14 }}>
+      <h2 className="small muted" style={{ margin: 0 }}>Hiện trạng phòng lúc nhận{h.handover_at ? ` · ${dmy(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(h.handover_at)))}` : ""}</h2>
+      {h.handover_note ? <p style={{ margin: 0, whiteSpace: "pre-line" }}>{h.handover_note}</p> : null}
+      <FileGallery owner={{ kind: "hien_trang", buildingId: h.building_id, contractId: h.contract_id }} title="Ảnh hiện trạng" canUpload={false} canDelete={false} pdf={false} />
+      <small className="muted">Ảnh được giữ đến khi tất toán tiền cọc.</small>
+    </section>
   );
 }
 

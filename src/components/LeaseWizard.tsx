@@ -3,7 +3,7 @@ import { callAccountFn, friendlyError, normPhone, supabase } from "../lib/supaba
 import { useSession } from "../lib/session";
 import { parseMoney, vnd } from "../lib/money";
 import { todayVN, ddmmyyyy } from "../lib/dates";
-import { uploadFile } from "../lib/files";
+import { purgeQueued, uploadFile } from "../lib/files";
 import { accountIdError, ID_NAME, ID_PHOTOS, ID_TYPES, idError, normId, type IdType } from "../lib/idDoc";
 import { buildingBank, NO_BANK_MSG, type PaySettings } from "../lib/vietqr";
 import type { Building } from "../lib/labels";
@@ -11,11 +11,12 @@ import { Combo, copyText, Sheet, tempPassword } from "./ui";
 import { ContractTerm } from "./ContractTerm";
 import ElecStartField, { elecStartColumns, elecStartError, emptyElecStart, type ElecStart } from "./ElecStartField";
 import VehiclesPanel from "./VehiclesPanel";
+import FileGallery from "./FileGallery";
 import PayQR from "./PayQR";
 import { credText } from "../pages/Customers";
 import "../lease.css";
 
-/* Bảng "Cho thuê phòng" 4 bước (SQL 123). Hồ sơ lưu thành hợp đồng "Chờ thanh toán"; phòng chỉ chuyển
+/* Bảng "Cho thuê phòng" 5 bước (SQL 123, hiện trạng phòng SQL 130). Hồ sơ lưu thành hợp đồng "Chờ thanh toán"; phòng chỉ chuyển
    "Đang cho thuê" khi phiếu nhận phòng (cọc + tiền phòng + khoản khác, 1 mã QR) đã thu đủ. */
 
 export type LeaseRoom = { id: string; code: string; list_price: number | null; max_occupants: number | null; rent_mode: "thang" | "dem" };
@@ -25,9 +26,11 @@ type Bill = { id: string; pay_code: string; amount: number; status: string; line
 type Saved = {
   tenantId: string; people: string[]; start: string; end: string | null; rent: number; deposit: number; files: number;
   elec: number | null; elecAt: string | null; prepaidTo: string | null; hasAccount: boolean;
+  handoverNote: string; photos: number;
 };
 
-const STEPS = ["Khách thuê", "Hợp đồng", "Xe & số điện", "Phiếu thu"] as const;
+const STEPS = ["Khách thuê", "Hợp đồng", "Xe & số điện", "Hiện trạng", "Phiếu thu"] as const;
+const MIN_PHOTOS = 3;
 let seq = 0;
 const newPerson = (): Person => ({ key: `p${++seq}`, name: "", phone: "", idType: "cccd", nationality: "", idNo: "", photos: {} });
 const newLine = (k: Line["k"], label: string, amount = ""): Line => ({ key: `l${++seq}`, k, label, amount });
@@ -62,7 +65,10 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
   const [fContract, setFContract] = useState<File[]>([]);
   // Bước 3
   const [elecStart, setElecStart] = useState<ElecStart>(emptyElecStart);
-  // Bước 4
+  // Bước 4: hiện trạng phòng lúc nhận
+  const [hNote, setHNote] = useState("");
+  const [hCount, setHCount] = useState(0);
+  // Bước 5
   const [lines, setLines] = useState<Line[]>([]);
   const [prepaidTo, setPrepaidTo] = useState("");
   const [bill, setBill] = useState<Bill | null>(null);
@@ -75,20 +81,23 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
   const setPerson = (key: string, patch: Partial<Person>) => setPeople((ps) => ps.map((x) => (x.key === key ? { ...x, ...patch } : x)));
 
   const load = useCallback(async (id: string, jump = false) => {
-    const [c, occ, f, b] = await Promise.all([
-      supabase.from("contracts").select("tenant_id,start_date,end_date,rent_amount,deposit_amount,elec_start,elec_start_at,prepaid_to,status").eq("id", id).single(),
+    const [c, occ, f, b, h] = await Promise.all([
+      supabase.from("contracts").select("tenant_id,start_date,end_date,rent_amount,deposit_amount,elec_start,elec_start_at,prepaid_to,status,handover_note").eq("id", id).single(),
       supabase.from("contract_occupants").select("tenant_id,tenants(full_name)").eq("contract_id", id).is("move_out", null),
       supabase.from("files").select("id", { count: "exact", head: true }).eq("kind", "hop_dong").eq("contract_id", id),
       supabase.from("customer_bills").select("id,pay_code,amount,status,lines,note").eq("contract_id", id).eq("kind", "nhan_phong").neq("status", "huy").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+      supabase.from("files").select("id", { count: "exact", head: true }).eq("kind", "hien_trang").eq("contract_id", id),
     ]);
     if (c.error) { setErr(friendlyError(c.error)); setLoading(false); return; }
-    const k = c.data as { tenant_id: string; start_date: string; end_date: string | null; rent_amount: number; deposit_amount: number; elec_start: number | null; elec_start_at: string | null; prepaid_to: string | null; status: string };
+    const k = c.data as { tenant_id: string; start_date: string; end_date: string | null; rent_amount: number; deposit_amount: number; elec_start: number | null; elec_start_at: string | null; prepaid_to: string | null; status: string; handover_note: string | null };
     const acc = await supabase.from("customer_profiles").select("id", { count: "exact", head: true }).eq("tenant_id", k.tenant_id);
     const names = ((occ.data ?? []) as unknown as { tenant_id: string; tenants: { full_name: string } | null }[])
       .sort((a) => (a.tenant_id === k.tenant_id ? -1 : 1)).map((o) => o.tenants?.full_name ?? "");
     const s: Saved = { tenantId: k.tenant_id, people: names, start: k.start_date, end: k.end_date, rent: Number(k.rent_amount), deposit: Number(k.deposit_amount ?? 0),
-      files: f.count ?? 0, elec: k.elec_start, elecAt: k.elec_start_at, prepaidTo: k.prepaid_to, hasAccount: (acc.count ?? 0) > 0 };
+      files: f.count ?? 0, elec: k.elec_start, elecAt: k.elec_start_at, prepaidTo: k.prepaid_to, hasAccount: (acc.count ?? 0) > 0,
+      handoverNote: k.handover_note ?? "", photos: h.count ?? 0 };
     setSaved(s);
+    setHNote(s.handoverNote); setHCount(s.photos);
     setCStart(s.start); setCEnd(s.end ?? ""); setCRent(fmt(s.rent)); setCDep(s.deposit ? fmt(s.deposit) : "");
     const bb = (b.data as Bill | null) ?? null;
     setBill(bb);
@@ -97,7 +106,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
     setLines(bb?.lines?.length ? bb.lines.map((l) => newLine(l.k, l.label, fmt(l.amount)))
       : [...(s.deposit ? [newLine("coc", "Tiền cọc", fmt(s.deposit))] : []), newLine("phong", `Tiền phòng tháng ${mmyyyy(start)}`, fmt(s.rent))]);
     if (k.status === "hieu_luc") { onDone(`Phòng ${room.code} đã chuyển Đang cho thuê.`); return; }
-    if (jump) setStep(!s.files ? 1 : room.rent_mode === "thang" && s.elec == null ? 2 : 3);
+    if (jump) setStep(!s.files ? 1 : room.rent_mode === "thang" && s.elec == null ? 2 : s.photos < MIN_PHOTOS || !s.handoverNote.trim() ? 3 : 4);
     setLoading(false);
   }, [onDone, room.code, room.rent_mode]);
 
@@ -108,7 +117,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
 
   // Khách chuyển khoản: kiểm tra 5 giây/lần, tiền về đủ thì xong
   useEffect(() => {
-    if (step !== 3 || !bill || bill.status === "da_thanh_toan" || !cid) return;
+    if (step !== 4 || !bill || bill.status === "da_thanh_toan" || !cid) return;
     const t = window.setInterval(async () => {
       const { data } = await supabase.from("customer_bills").select("status,note").eq("id", bill.id).maybeSingle();
       const st = (data as { status: string; note: string | null } | null);
@@ -232,7 +241,22 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
     setErr(null); setStep(3);
   }
 
-  /* ---------- Bước 4: phiếu thu ---------- */
+  /* ---------- Bước 4: hiện trạng phòng (bắt buộc ≥ 3 ảnh + ghi chú) ---------- */
+  async function saveHandover() {
+    if (hCount < MIN_PHOTOS) return setErr(`Chụp ít nhất ${MIN_PHOTOS} ảnh hiện trạng phòng (đang có ${hCount}).`);
+    const note = hNote.trim();
+    if (!note) return setErr("Ghi chú hiện trạng phòng và nội thất.");
+    if (note !== saved?.handoverNote.trim()) {
+      setBusy(true);
+      const { error } = await supabase.from("contracts").update({ handover_note: note, handover_at: new Date().toISOString() }).eq("id", cid!);
+      setBusy(false);
+      if (error) return setErr(friendlyError(error));
+      setSaved((s) => (s ? { ...s, handoverNote: note, photos: hCount } : s));
+    }
+    setErr(null); setStep(4);
+  }
+
+  /* ---------- Bước 5: phiếu thu ---------- */
   const parsed = lines.map((l) => ({ ...l, n: parseMoney(l.amount) }));
   const total = parsed.reduce((s, l) => s + (l.n ?? 0), 0);
   const billLines = parsed.map((l) => ({ k: l.k, label: l.label.trim(), amount: Math.round(l.n ?? 0) }));
@@ -269,6 +293,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
     const { error } = await supabase.from("contracts").update({ status: "da_huy", note: "Sale huỷ hồ sơ chờ thanh toán" }).eq("id", cid!);
     setBusy(false);
     if (error) { setErr(friendlyError(error)); return; }
+    void purgeQueued();
     onDone(`Đã huỷ hồ sơ cho thuê phòng ${room.code}.`);
   }
 
@@ -277,8 +302,11 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
     if (step === 0) { const bad = checkPeople(); if (bad) return setErr(bad); setStep(1); }
     else if (step === 1) void saveContract();
     else if (step === 2) void saveElec();
+    else if (step === 3) void saveHandover();
   }
-  const reach = (i: number) => i === 0 || i === 1 || (!!cid && (i === 2 || (i === 3 && (room.rent_mode !== "thang" || saved?.elec != null))));
+  const elecOk = room.rent_mode !== "thang" || saved?.elec != null;
+  const handOk = hCount >= MIN_PHOTOS && !!saved?.handoverNote.trim();
+  const reach = (i: number) => i === 0 || i === 1 || (!!cid && (i === 2 || (i === 3 && elecOk) || (i === 4 && elecOk && handOk)));
   const startMonth = monthOf(cStart || todayVN());
   const months = Array.from({ length: 12 }, (_, i) => addMonths(startMonth, i));
 
@@ -389,6 +417,18 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
           ) : null}
 
           {step === 3 && cid ? (
+            <section className="stack" aria-label="Hiện trạng phòng">
+              <FileGallery owner={{ kind: "hien_trang", buildingId: building.id, contractId: cid }} title={`Ảnh hiện trạng phòng * (ít nhất ${MIN_PHOTOS})`}
+                hint="Chụp toàn cảnh phòng, nội thất, thiết bị và chỗ trầy xước, hư hỏng nếu có. Khách xem được trong app. Ảnh tự xoá khi tất toán cọc, ghi chú được giữ lại."
+                canUpload canDelete pdf={false} onCount={setHCount} />
+              <label className="field"><span>Hiện trạng phòng và nội thất *</span>
+                <textarea className="input" rows={5} value={hNote} onChange={(e) => setHNote(e.target.value)}
+                  placeholder={"VD: Tường sạch, sàn gỗ trầy nhẹ gần cửa sổ.\nNội thất: 1 giường 1m6 + nệm, 1 tủ áo, 1 máy lạnh Daikin, 1 tủ lạnh, rèm cửa.\nChìa khoá: 2 chìa phòng, 1 thẻ từ."} /></label>
+              <small className="muted">Khách đại diện xem được ảnh và ghi chú này trong tài khoản app.</small>
+            </section>
+          ) : null}
+
+          {step === 4 && cid ? (
             <section className="stack" aria-label="Phiếu thu">
               {cred ? (
                 <div className="card stack lease-saved">
@@ -434,7 +474,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
           ) : null}
 
           {err ? <div className="error-box" role="alert">{err}</div> : null}
-          {step < 3 ? (
+          {step < 4 ? (
             <div className="row lease-nav">
               {step > 0 ? <button type="button" className="btn ghost" disabled={busy} onClick={() => { setErr(null); setStep(step - 1); }}>Quay lại</button> : <span />}
               <button type="button" className="btn" disabled={busy} onClick={next}>{busy ? "Đang lưu…" : step === 1 ? "Lưu và tiếp" : "Tiếp"}</button>

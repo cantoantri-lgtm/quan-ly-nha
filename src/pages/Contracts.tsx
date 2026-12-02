@@ -11,7 +11,7 @@ import ContractQR from "../components/ContractQR";
 import DepositPanel from "../components/DepositPanel";
 import { ContractTerm } from "../components/ContractTerm";
 import ElecStartField, { ElecStartView, elecStartColumns, elecStartError, emptyElecStart, type ElecStart } from "../components/ElecStartField";
-import { uploadFile } from "../lib/files";
+import { purgeQueued, uploadFile } from "../lib/files";
 import type { Room } from "./BuildingDetail";
 import VehiclesPanel from "../components/VehiclesPanel";
 import { ID_NAME, ID_PHOTOS, ID_TYPES, idError, normId, type IdType } from "../lib/idDoc";
@@ -198,6 +198,7 @@ function ContractView({ c, canManage, canEdit, onClose, onChanged }: { c: Contra
     const { error } = await supabase.from("contracts").update(p).eq("id", c.id);
     setBusy(false);
     if (error) { toast(friendlyError(error)); return; }
+    if (p.deposit_status === "da_hoan" || p.status === "da_ket_thuc" || p.status === "da_huy") void purgeQueued();   // xoá ảnh hiện trạng (SQL 130)
     toast(msg); setConfirmEnd(false); onChanged();
   }
 

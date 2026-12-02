@@ -12,6 +12,7 @@ import VehiclesPanel from "./VehiclesPanel";
 type Contract = {
   id: string; code: string | null; tenant_id: string; start_date: string; end_date: string | null; rent_amount: number;
   deposit_amount: number | null; deposit_status: string | null; sign_method: string | null; prepaid_to: string | null;
+  handover_note: string | null;
 };
 type Occ = { tenant_id: string; move_in: string | null; tenants: { id: string; full_name: string; phone: string | null; id_type: IdType | null; nationality: string | null } | null };
 type Tail = { id: string; id_tail: string | null; has_doc: boolean };
@@ -28,7 +29,7 @@ export default function RoomLease({ buildingId, roomId, maxPeople, canEdit }: { 
 
   const load = useCallback(async () => {
     const { data } = await supabase.from("contracts")
-      .select("id,code,tenant_id,start_date,end_date,rent_amount,deposit_amount,deposit_status,sign_method,prepaid_to")
+      .select("id,code,tenant_id,start_date,end_date,rent_amount,deposit_amount,deposit_status,sign_method,prepaid_to,handover_note")
       .eq("room_id", roomId).eq("status", "hieu_luc").order("start_date", { ascending: false }).limit(1).maybeSingle();
     const k = (data as Contract | null) ?? null;
     setC(k);
@@ -69,6 +70,11 @@ export default function RoomLease({ buildingId, roomId, maxPeople, canEdit }: { 
           <dt>Ký</dt><dd>{c.sign_method ? SIGN[c.sign_method] ?? c.sign_method : "Chưa ghi nhận"}</dd>
         </dl>
         <FileGallery owner={{ kind: "hop_dong", buildingId, contractId: c.id }} title="Ảnh, file hợp đồng" canUpload={canEdit} canDelete={canEdit} />
+        <div className="stack" style={{ gap: 6 }}>
+          <b className="small">Hiện trạng lúc nhận phòng</b>
+          {c.handover_note ? <p className="small" style={{ margin: 0, whiteSpace: "pre-line" }}>{c.handover_note}</p> : <p className="muted small" style={{ margin: 0 }}>Chưa ghi hiện trạng.</p>}
+          <FileGallery owner={{ kind: "hien_trang", buildingId, contractId: c.id }} title="Ảnh hiện trạng (tự xoá khi tất toán cọc)" canUpload={canEdit} canDelete={canEdit} pdf={false} />
+        </div>
       </section>
 
       <section className="card stack room-sec" aria-label="Khách thuê">
