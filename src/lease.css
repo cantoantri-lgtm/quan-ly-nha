@@ -49,3 +49,13 @@
 .room-tag { margin-left: 6px; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--brand-soft); color: var(--brand); vertical-align: 1px; }
 .room-ok { color: var(--brand); }
 .room-miss { color: var(--late); }
+
+/* Bảng Trả phòng (3 bước) */
+.lease-steps.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.co-line { grid-template-columns: 112px minmax(0, 1fr) 118px auto; }
+.co-line select.input { padding-left: 8px; padding-right: 4px; font-size: 13px; }
+.co-sum { margin: 0; }
+@media (max-width: 520px) {
+  .co-line { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "tag x" "label label" "amt amt"; }
+  .co-line > select, .co-line > .tag { grid-area: tag; justify-self: start; }
+}

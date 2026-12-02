@@ -19,6 +19,7 @@ import "../rooms.css";
 import RoomUtilities from "./RoomUtilities";
 import RoomElec from "../components/RoomElec";
 import LeaseWizard from "../components/LeaseWizard";
+import CheckoutWizard from "../components/CheckoutWizard";
 import RoomLease from "../components/RoomLease";
 
 export type RoomStatus = "trong" | "dang_o" | "dang_sua" | "giu_cho";
@@ -54,6 +55,7 @@ export default function BuildingDetail() {
   const [groupFilter, setGroupFilter] = useState<string>("");   // mã nhóm phòng đang lọc ("" = tất cả)
   const [editing, setEditing] = useState<Partial<Room> | null>(null);
   const [leasing, setLeasing] = useState<{ room: Room; contractId: string | null } | null>(null);
+  const [checkingOut, setCheckingOut] = useState<Room | null>(null);
   const [bulk, setBulk] = useState(false);
   const [paste, setPaste] = useState(false);
   const [editBuilding, setEditBuilding] = useState(false);
@@ -291,11 +293,16 @@ export default function BuildingDetail() {
       {editing ? (
         <RoomSheet room={editing} building={building} canManage={canManage} canEdit={canEdit} types={types}
           onClose={() => setEditing(null)} onSaved={(msg) => { setEditing(null); load(); toast(msg); }}
-          onLease={(cid) => { const r = editing; setEditing(null); if (r.id) setLeasing({ room: r as Room, contractId: cid }); }} />
+          onLease={(cid) => { const r = editing; setEditing(null); if (r.id) setLeasing({ room: r as Room, contractId: cid }); }}
+          onCheckout={() => { const r = editing; setEditing(null); if (r.id) setCheckingOut(r as Room); }} />
       ) : null}
       {leasing ? (
         <LeaseWizard building={building} room={{ id: leasing.room.id, code: leasing.room.code, list_price: leasing.room.list_price, max_occupants: leasing.room.max_occupants, rent_mode: leasing.room.rent_mode ?? "thang" }}
           contractId={leasing.contractId} onClose={() => { setLeasing(null); load(); }} onDone={(msg) => { setLeasing(null); load(); toast(msg); }} />
+      ) : null}
+      {checkingOut ? (
+        <CheckoutWizard buildingId={building.id} roomId={checkingOut.id} roomCode={checkingOut.code}
+          onClose={() => { setCheckingOut(null); load(); }} onDone={(msg) => { setCheckingOut(null); load(); toast(msg); }} />
       ) : null}
       <RoomTypesSheet open={typesOpen} building={building} types={types} roomCounts={roomCounts} canDelete={canManage}
         onClose={() => setTypesOpen(false)} onChanged={(msg) => { load(); if (msg) toast(msg); }} />
@@ -323,9 +330,9 @@ function MoneyInput({ id, value, onChange, placeholder }: { id: string; value: s
 }
 
 
-function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved, onLease }: {
+function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved, onLease, onCheckout }: {
   room: Partial<Room>; building: Building; canManage: boolean; canEdit: boolean; types: RoomType[]; onClose: () => void; onSaved: (msg: string) => void;
-  onLease: (contractId: string | null) => void;
+  onLease: (contractId: string | null) => void; onCheckout: () => void;
 }) {
   const isNew = !room.id;
   const [code, setCode] = useState(room.code ?? "");
@@ -371,8 +378,11 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
     supabase.from("contracts").select("id,start_date,rent_amount,tenants(full_name),profiles:created_by(full_name)").eq("room_id", room.id).eq("status", "cho_thanh_toan").order("created_at", { ascending: false })
       .then(({ data }) => setPending((data ?? []) as unknown as typeof pending));
   }, [isNew, room.id]);
+  // Phòng đang cho thuê có hợp đồng hiệu lực mà đổi sang trạng thái khác → mở bảng "Trả phòng" (SQL 135)
+  const checkoutNeeded = (s: RoomStatus) => !isNew && room.status === "dang_o" && s !== "dang_o" && hasContract === true;
   function pickStatus(s: RoomStatus) {
     if (leaseNeeded(s)) { onLease(null); return; }
+    if (checkoutNeeded(s) && canEdit) { onCheckout(); return; }
     setStatus(s);
   }
 
@@ -382,6 +392,7 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
     const p = price.trim() ? parseMoney(price) : null;
     if (price.trim() && p == null) { setErr("Giá chưa đúng. Nhập dạng 4500000, 4.500.000 hoặc 4,5tr."); return; }
     if (leaseNeeded(status)) { onLease(null); return; }
+    if (checkoutNeeded(status)) { if (canEdit) onCheckout(); else setErr("Phòng đang có hợp đồng: sale phụ trách toà, Giám sát hoặc Quản lý làm thủ tục trả phòng."); return; }
     setBusy(true);
     const row0 = canEdit
       ? { building_id: building.id, code: code.trim().toUpperCase(), floor: floor ? Number(floor) : guessFloor(code),
@@ -414,6 +425,8 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
           {isNew && status === "dang_o" ? <small className="muted">Lưu phòng trước, rồi mở lại phòng để nhập khách đang ở, CCCD / hộ chiếu và hợp đồng.</small> : null}
           {canEdit && !isNew && mode === "thang" && hasContract === false && !isHome && room.status !== "dang_o"
             ? <small className="muted">Chọn "Đang cho thuê" để mở bảng Cho thuê phòng. Phòng chuyển khi khách trả đủ tiền cọc và tiền phòng.</small> : null}
+          {!isNew && room.status === "dang_o" && hasContract
+            ? <small className="muted">{canEdit ? 'Khách trả phòng: chọn "Trống" để mở bảng Trả phòng (chụp hiện trạng, số điện, biên bản, quyết toán cọc).' : "Khách trả phòng: báo sale phụ trách toà, Giám sát hoặc Quản lý làm thủ tục trả phòng."}</small> : null}
           {!canEdit && status === "dang_o" && room.status !== "dang_o" ? <small style={{ color: "var(--danger)" }}>Chỉ sale phụ trách toà, Giám sát hoặc Quản lý lập hợp đồng để chuyển phòng sang "Đang cho thuê".</small> : null}
         </label>
         {pending.length ? (

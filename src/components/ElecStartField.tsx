@@ -26,8 +26,10 @@ export function elecStartColumns(v: ElecStart) {
   };
 }
 
-export default function ElecStartField({ buildingId, value, onChange, idPrefix = "es", disabled }: {
+export default function ElecStartField({ buildingId, value, onChange, idPrefix = "es", disabled, when = "nhận phòng", help }: {
   buildingId: string; value: ElecStart; onChange: (v: ElecStart) => void; idPrefix?: string; disabled?: boolean;
+  /** "nhận phòng" (mặc định) hoặc "trả phòng" */
+  when?: string; help?: string;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState<string | null>(null);
@@ -54,17 +56,17 @@ export default function ElecStartField({ buildingId, value, onChange, idPrefix =
 
   return (
     <div className="field stack" style={{ gap: 6 }}>
-      <span>Số điện lúc nhận phòng *</span>
+      <span>Số điện lúc {when} *</span>
       <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(ev) => pick(ev.target.files?.[0])} />
       <div className="row" style={{ alignItems: "center", flexWrap: "nowrap", gap: 8 }}>
-        {url ? <a className="re-photo" href={url} target="_blank" rel="noreferrer"><img src={url} alt="Ảnh đồng hồ điện lúc nhận phòng" /></a> : null}
+        {url ? <a className="re-photo" href={url} target="_blank" rel="noreferrer"><img src={url} alt={`Ảnh đồng hồ điện lúc ${when}`} /></a> : null}
         <button type="button" className={`btn sm${value.photo ? " secondary" : ""}`} disabled={busy || disabled} onClick={() => fileRef.current?.click()}>
           {busy ? "Đang xử lý…" : value.photo ? "Chụp lại ảnh đồng hồ" : "Chụp ảnh đồng hồ điện"}</button>
       </div>
-      <input id={`${idPrefix}-elec`} className="input num" inputMode="decimal" aria-label="Số điện đầu kỳ lúc nhận phòng" placeholder="Số trên đồng hồ (kWh)"
+      <input id={`${idPrefix}-elec`} className="input num" inputMode="decimal" aria-label={`Số điện lúc ${when}`} placeholder="Số trên đồng hồ (kWh)"
         value={value.reading} onChange={(e) => onChange({ ...value, reading: e.target.value })} disabled={disabled} />
       {msg ? <small role="status">{msg}</small> : null}
-      <small className="muted">Bắt buộc khi khách nhận phòng. Số này là số đầu kỳ của kỳ ghi điện đầu tiên của khách.</small>
+      <small className="muted">{help ?? "Bắt buộc khi khách nhận phòng. Số này là số đầu kỳ của kỳ ghi điện đầu tiên của khách."}</small>
     </div>
   );
 }

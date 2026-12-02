@@ -1,7 +1,7 @@
 import { supabase } from "./supabase";
 
 export const BUCKET = "kho-tai-lieu";
-export type FileKind = "cccd" | "hop_dong" | "anh_phong" | "anh_loai_phong" | "anh_toa" | "dinh_kem_de_nghi" | "ho_so_toa" | "hien_trang";
+export type FileKind = "cccd" | "hop_dong" | "anh_phong" | "anh_loai_phong" | "anh_toa" | "dinh_kem_de_nghi" | "ho_so_toa" | "hien_trang" | "tra_phong";
 
 export type StoredFile = {
   id: string; kind: FileKind; path: string; file_name: string | null; mime_type: string | null; size_bytes: number | null;
@@ -14,7 +14,7 @@ export type StoredFile = {
 };
 
 /** Thư mục gốc trong kho theo loại tệp. Mã chủ = mã toà (hoặc mã đề nghị với đính kèm đề nghị). */
-const FOLDER: Record<FileKind, string> = { cccd: "cccd", hop_dong: "hop-dong", anh_phong: "anh-phong", anh_loai_phong: "anh-phong", anh_toa: "anh-toa", dinh_kem_de_nghi: "de-nghi", ho_so_toa: "ho-so-toa", hien_trang: "hien-trang" };
+const FOLDER: Record<FileKind, string> = { cccd: "cccd", hop_dong: "hop-dong", anh_phong: "anh-phong", anh_loai_phong: "anh-phong", anh_toa: "anh-toa", dinh_kem_de_nghi: "de-nghi", ho_so_toa: "ho-so-toa", hien_trang: "hien-trang", tra_phong: "tra-phong" };
 
 /** Liên kết của tệp với đối tượng */
 export type FileOwner =
@@ -25,11 +25,12 @@ export type FileOwner =
   | { kind: "anh_toa"; buildingId: string }
   | { kind: "ho_so_toa"; buildingId: string }   // GPKD, hợp đồng thuê toà (riêng tư)
   | { kind: "dinh_kem_de_nghi"; requestId: string }
-  | { kind: "hien_trang"; buildingId: string; contractId: string };   // ảnh hiện trạng lúc nhận phòng, mã chủ = hợp đồng (SQL 130)
+  | { kind: "hien_trang"; buildingId: string; contractId: string }   // ảnh hiện trạng lúc nhận phòng, mã chủ = hợp đồng (SQL 130)
+  | { kind: "tra_phong"; buildingId: string; contractId: string };   // ảnh hiện trạng lúc trả phòng + biên bản quyết toán (SQL 135)
 
-const ownerFolder = (o: FileOwner) => (o.kind === "dinh_kem_de_nghi" ? o.requestId : o.kind === "hien_trang" ? o.contractId : o.buildingId);
+const ownerFolder = (o: FileOwner) => (o.kind === "dinh_kem_de_nghi" ? o.requestId : o.kind === "hien_trang" || o.kind === "tra_phong" ? o.contractId : o.buildingId);
 const ownerColumn = (o: FileOwner): Record<string, string> =>
-  o.kind === "cccd" ? { tenant_id: o.tenantId } : o.kind === "hop_dong" || o.kind === "hien_trang" ? { contract_id: o.contractId }
+  o.kind === "cccd" ? { tenant_id: o.tenantId } : o.kind === "hop_dong" || o.kind === "hien_trang" || o.kind === "tra_phong" ? { contract_id: o.contractId }
   : o.kind === "anh_phong" ? { room_id: o.roomId } : o.kind === "anh_loai_phong" ? { room_type_id: o.roomTypeId } : o.kind === "anh_toa" || o.kind === "ho_so_toa" ? { building_id: o.buildingId } : { request_id: o.requestId };
 
 export const MAX_BYTES = 10 * 1024 * 1024;
