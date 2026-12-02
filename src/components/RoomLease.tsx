@@ -5,6 +5,7 @@ import { vnd } from "../lib/money";
 import { daysBetween, ddmmyyyy, todayVN } from "../lib/dates";
 import { ID_NAME, type IdType } from "../lib/idDoc";
 import FileGallery from "./FileGallery";
+import { pricesSummary } from "./UnitPrices";
 import VehiclesPanel from "./VehiclesPanel";
 
 /* Trong bảng phòng: hợp đồng đang hiệu lực (thời hạn, tiền, file đính kèm) và khách thuê (số người, CCCD, xe).
@@ -13,6 +14,7 @@ type Contract = {
   id: string; code: string | null; tenant_id: string; start_date: string; end_date: string | null; rent_amount: number;
   deposit_amount: number | null; deposit_status: string | null; sign_method: string | null; prepaid_to: string | null;
   handover_note: string | null;
+  elec_price: number | null; water_price: number | null; vehicle_fee: number | null; service_fee: number | null;
 };
 type Occ = { tenant_id: string; move_in: string | null; tenants: { id: string; full_name: string; phone: string | null; id_type: IdType | null; nationality: string | null } | null };
 type Tail = { id: string; id_tail: string | null; has_doc: boolean };
@@ -29,7 +31,7 @@ export default function RoomLease({ buildingId, roomId, maxPeople, canEdit }: { 
 
   const load = useCallback(async () => {
     const { data } = await supabase.from("contracts")
-      .select("id,code,tenant_id,start_date,end_date,rent_amount,deposit_amount,deposit_status,sign_method,prepaid_to,handover_note")
+      .select("id,code,tenant_id,start_date,end_date,rent_amount,deposit_amount,deposit_status,sign_method,prepaid_to,handover_note,elec_price,water_price,vehicle_fee,service_fee")
       .eq("room_id", roomId).eq("status", "hieu_luc").order("start_date", { ascending: false }).limit(1).maybeSingle();
     const k = (data as Contract | null) ?? null;
     setC(k);
@@ -67,6 +69,7 @@ export default function RoomLease({ buildingId, roomId, maxPeople, canEdit }: { 
           <dt>Giá thuê</dt><dd className="num">{vnd(Number(c.rent_amount))}/tháng</dd>
           <dt>Tiền cọc</dt><dd className="num">{c.deposit_amount ? `${vnd(Number(c.deposit_amount))} · ${DEP[c.deposit_status ?? ""] ?? "–"}` : "Không cọc"}</dd>
           {c.prepaid_to ? <><dt>Đã thu trước</dt><dd>đến hết tháng {c.prepaid_to.slice(5, 7)}/{c.prepaid_to.slice(0, 4)}</dd></> : null}
+          <dt>Đơn giá</dt><dd>{pricesSummary(c)}</dd>
           <dt>Ký</dt><dd>{c.sign_method ? SIGN[c.sign_method] ?? c.sign_method : "Chưa ghi nhận"}</dd>
         </dl>
         <FileGallery owner={{ kind: "hop_dong", buildingId, contractId: c.id }} title="Ảnh, file hợp đồng" canUpload={canEdit} canDelete={canEdit} />

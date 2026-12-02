@@ -11,6 +11,7 @@ import { Combo, copyText, Sheet, tempPassword } from "./ui";
 import { ContractTerm } from "./ContractTerm";
 import ElecStartField, { elecStartColumns, elecStartError, emptyElecStart, type ElecStart } from "./ElecStartField";
 import VehiclesPanel from "./VehiclesPanel";
+import { buildingPrices, emptyPrices, priceColumns, pricesText, UnitPriceFields, type Prices } from "./UnitPrices";
 import FileGallery from "./FileGallery";
 import PayQR from "./PayQR";
 import { credText } from "../pages/Customers";
@@ -63,6 +64,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
   const [cRent, setCRent] = useState(room.list_price != null ? fmt(room.list_price) : "");
   const [cDep, setCDep] = useState("");
   const [fContract, setFContract] = useState<File[]>([]);
+  const [prices, setPrices] = useState<Prices>(emptyPrices);
   // Bước 3
   const [elecStart, setElecStart] = useState<ElecStart>(emptyElecStart);
   // Bước 4: hiện trạng phòng lúc nhận
@@ -82,14 +84,15 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
 
   const load = useCallback(async (id: string, jump = false) => {
     const [c, occ, f, b, h] = await Promise.all([
-      supabase.from("contracts").select("tenant_id,start_date,end_date,rent_amount,deposit_amount,elec_start,elec_start_at,prepaid_to,status,handover_note").eq("id", id).single(),
+      supabase.from("contracts").select("tenant_id,start_date,end_date,rent_amount,deposit_amount,elec_start,elec_start_at,prepaid_to,status,handover_note,elec_price,water_price,vehicle_fee,service_fee").eq("id", id).single(),
       supabase.from("contract_occupants").select("tenant_id,tenants(full_name)").eq("contract_id", id).is("move_out", null),
       supabase.from("files").select("id", { count: "exact", head: true }).eq("kind", "hop_dong").eq("contract_id", id),
       supabase.from("customer_bills").select("id,pay_code,amount,status,lines,note").eq("contract_id", id).eq("kind", "nhan_phong").neq("status", "huy").order("created_at", { ascending: false }).limit(1).maybeSingle(),
       supabase.from("files").select("id", { count: "exact", head: true }).eq("kind", "hien_trang").eq("contract_id", id),
     ]);
     if (c.error) { setErr(friendlyError(c.error)); setLoading(false); return; }
-    const k = c.data as { tenant_id: string; start_date: string; end_date: string | null; rent_amount: number; deposit_amount: number; elec_start: number | null; elec_start_at: string | null; prepaid_to: string | null; status: string; handover_note: string | null };
+    const k = c.data as { tenant_id: string; start_date: string; end_date: string | null; rent_amount: number; deposit_amount: number; elec_start: number | null; elec_start_at: string | null; prepaid_to: string | null; status: string; handover_note: string | null;
+      elec_price: number | null; water_price: number | null; vehicle_fee: number | null; service_fee: number | null };
     const acc = await supabase.from("customer_profiles").select("id", { count: "exact", head: true }).eq("tenant_id", k.tenant_id);
     const names = ((occ.data ?? []) as unknown as { tenant_id: string; tenants: { full_name: string } | null }[])
       .sort((a) => (a.tenant_id === k.tenant_id ? -1 : 1)).map((o) => o.tenants?.full_name ?? "");
@@ -97,7 +100,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
       files: f.count ?? 0, elec: k.elec_start, elecAt: k.elec_start_at, prepaidTo: k.prepaid_to, hasAccount: (acc.count ?? 0) > 0,
       handoverNote: k.handover_note ?? "", photos: h.count ?? 0 };
     setSaved(s);
-    setHNote(s.handoverNote); setHCount(s.photos);
+    setHNote(s.handoverNote); setHCount(s.photos); setPrices(pricesText(k));
     setCStart(s.start); setCEnd(s.end ?? ""); setCRent(fmt(s.rent)); setCDep(s.deposit ? fmt(s.deposit) : "");
     const bb = (b.data as Bill | null) ?? null;
     setBill(bb);
@@ -111,6 +114,8 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
   }, [onDone, room.code, room.rent_mode]);
 
   useEffect(() => { if (contractId) void load(contractId, true); }, [contractId, load]);
+  // Hồ sơ mới: điền sẵn đơn giá chung của toà, sale sửa theo thoả thuận với khách
+  useEffect(() => { if (!contractId) buildingPrices(building.id).then((b) => setPrices(pricesText(b))).catch(() => undefined); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     buildingBank(building.id).then(setBank);
   }, []);
@@ -167,6 +172,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
     if (cEnd < cStart) return setErr("Ngày kết thúc hợp đồng phải sau ngày bắt đầu.");
     if (rentN == null || rentN <= 0) return setErr("Nhập giá thuê tháng của hợp đồng.");
     if (depN == null) return setErr("Tiền cọc chưa đúng.");
+    const pc = priceColumns(prices); if (typeof pc === "string") return setErr(pc);
     if (!(saved?.files) && !fContract.length) return setErr("Cần tải lên ít nhất một ảnh hoặc file PDF hợp đồng.");
     const bad = checkPeople(); if (bad) { setStep(0); return setErr(bad); }
     setBusy(true); setErr(null);
@@ -190,7 +196,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
     }
     let id = cid;
     const rep = people.find((x) => x.key === repKey) ?? people[0];
-    const fields = { start_date: cStart, end_date: cEnd, rent_amount: rentN, deposit_amount: depN };
+    const fields = { start_date: cStart, end_date: cEnd, rent_amount: rentN, deposit_amount: depN, ...pc };
     if (!id) {
       const c = await supabase.from("contracts").insert({ room_id: room.id, tenant_id: D.tenants[rep.key].id, billing_day: 3, status: "cho_thanh_toan", ...fields }).select("id").single();
       if (c.error) return stop(`Chưa lưu được hồ sơ: ${friendlyError(c.error)}`);
@@ -397,6 +403,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
                 <label className="field" style={{ flex: "1 1 150px" }}><span>Giá thuê / tháng *</span><input className="input num" inputMode="decimal" value={cRent} onChange={(e) => setCRent(e.target.value)} /></label>
                 <label className="field" style={{ flex: "1 1 150px" }}><span>Tiền cọc</span><input className="input num" inputMode="decimal" value={cDep} onChange={(e) => setCDep(e.target.value)} /></label>
               </div>
+              {room.rent_mode === "thang" ? <UnitPriceFields buildingId={building.id} value={prices} onChange={setPrices} idPrefix="l-p" /> : null}
               <label className="field"><span>File hợp đồng{saved?.files ? ` (đã có ${saved.files} file, thêm nếu cần)` : " * (ảnh chụp hoặc PDF)"}</span>
                 <input className="input" type="file" multiple accept="image/*,application/pdf" onChange={(e) => setFContract([...(e.target.files ?? [])])} />
                 {fContract.length ? <small className="muted">{fContract.map((f) => f.name).join(", ")}</small> : null}</label>

@@ -1,6 +1,6 @@
 /* ---------- Bảng "Cho thuê phòng" ---------- */
 .lease { gap: 12px; }
-.lease-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; counter-reset: none; }
+.lease-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; counter-reset: none; }
 .lease-steps li button {
   width: 100%; display: grid; justify-items: center; gap: 3px; border: 0; background: none; padding: 4px 2px; color: var(--muted);
   font: inherit; font-size: 11.5px; line-height: 1.25; text-align: center; cursor: pointer; min-height: 44px;

@@ -14,6 +14,7 @@ import ElecStartField, { ElecStartView, elecStartColumns, elecStartError, emptyE
 import { purgeQueued, uploadFile } from "../lib/files";
 import type { Room } from "./BuildingDetail";
 import VehiclesPanel from "../components/VehiclesPanel";
+import { emptyPrices, priceColumns, pricesSummary, pricesText, UnitPriceFields, type Prices } from "../components/UnitPrices";
 import { ID_NAME, ID_PHOTOS, ID_TYPES, idError, normId, type IdType } from "../lib/idDoc";
 import "../files.css";
 
@@ -22,6 +23,7 @@ type Contract = {
   rent_amount: number; deposit_amount: number; deposit_status: "chua_thu" | "da_thu" | "da_hoan"; billing_day: number;
   status: "hieu_luc" | "da_ket_thuc" | "da_huy" | "cho_thanh_toan"; sign_method: "giay" | "dien_tu" | null; signed_on: string | null; note: string | null;
   vehicles: number;
+  elec_price: number | null; water_price: number | null; vehicle_fee: number | null; service_fee: number | null;
   elec_start: number | null; elec_start_photo_path: string | null; elec_start_photo_store: "r2" | "supabase" | null; elec_start_photo_thumb: boolean; elec_start_taken_at: string | null;
   rooms: { code: string } | null; tenants: { full_name: string } | null;
 };
@@ -108,6 +110,7 @@ function NewContract({ buildingId, onClose, onSaved }: { buildingId: string; onC
   const [deposit, setDeposit] = useState("");
   const [billing, setBilling] = useState("3");
   const [vehicles, setVehicles] = useState("0");
+  const [prices, setPrices] = useState<Prices>(emptyPrices);
   const [sign, setSign] = useState<"" | "giay" | "dien_tu">("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -137,11 +140,12 @@ function NewContract({ buildingId, onClose, onSaved }: { buildingId: string; onC
     if (!start || !end) { setErr("Nhập ngày hiệu lực hợp đồng: từ ngày và đến ngày."); return; }
     if (end < start) { setErr("Ngày kết thúc phải sau ngày bắt đầu."); return; }
     const eb = elecStartError(elecStart); if (eb) { setErr(eb); return; }
+    const pc = priceColumns(prices); if (typeof pc === "string") { setErr(pc); return; }
     setBusy(true);
     const { data, error } = await supabase.from("contracts").insert({
       room_id: roomId, tenant_id: tenantId, code: code.trim() || null, start_date: start, end_date: end || null,
       rent_amount: rentN, deposit_amount: depN, billing_day: Number(billing) || 3, vehicles: Number(vehicles) || 0,
-      sign_method: sign || null, signed_on: sign ? start : null, ...elecStartColumns(elecStart),
+      sign_method: sign || null, signed_on: sign ? start : null, ...elecStartColumns(elecStart), ...pc,
     }).select("id").single();
     setBusy(false);
     if (error) { setErr(/contracts_one_active/.test(error.message) ? "Phòng này đang có hợp đồng hiệu lực." : friendlyError(error)); return; }
@@ -176,6 +180,7 @@ function NewContract({ buildingId, onClose, onSaved }: { buildingId: string; onC
           <label className="field" style={{ flex: "1 1 120px" }}><span>Số xe gửi</span>
             <input id="c-veh" className="input num" inputMode="numeric" value={vehicles} onChange={(e) => setVehicles(e.target.value.replace(/\D/g, "").slice(0, 2))} /></label>
         </div>
+        <UnitPriceFields buildingId={buildingId} value={prices} onChange={setPrices} idPrefix="c-p" />
         <label className="field"><span>Cách ký</span>
           <select id="c-sign" className="input" value={sign} onChange={(e) => setSign(e.target.value as "" | "giay" | "dien_tu")}>
             <option value="">Chưa ký</option><option value="giay">Ký giấy</option><option value="dien_tu">Ký điện tử</option>
@@ -212,6 +217,7 @@ function ContractView({ c, canManage, canEdit, onClose, onChanged }: { c: Contra
           <dt>Giá thuê</dt><dd className="num">{vnd(c.rent_amount)}/tháng · hạn ngày {c.billing_day}</dd>
           <dt>Tiền cọc</dt><dd className="num">{vnd(c.deposit_amount)} · {DEP[c.deposit_status]}</dd>
           <dt>Số xe tính phí</dt><dd className="num">{c.vehicles ?? 0} xe</dd>
+          <dt>Đơn giá</dt><dd>{pricesSummary(c)}</dd>
           <dt>Cách ký</dt><dd>{c.sign_method ? `${SIGN[c.sign_method]}${c.signed_on ? ` ngày ${ddmmyyyy(c.signed_on)}` : ""}` : "Chưa ký"}</dd>
         </dl>
         <div className="row">
@@ -263,6 +269,7 @@ function EditContract({ c, onClose, onSaved }: { c: Contract; onClose: () => voi
   const [deposit, setDeposit] = useState(fmt(c.deposit_amount));
   const [billing, setBilling] = useState(String(c.billing_day));
   const [vehicles, setVehicles] = useState(String(c.vehicles ?? 0));
+  const [prices, setPrices] = useState<Prices>(pricesText(c));
   const [note, setNote] = useState(c.note ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -274,8 +281,9 @@ function EditContract({ c, onClose, onSaved }: { c: Contract; onClose: () => voi
     if (!Number.isInteger(b) || b < 1 || b > 28) { setErr("Hạn đóng tiền là ngày từ 1 đến 28."); return; }
     if (!start || !end) { setErr("Nhập ngày hiệu lực hợp đồng: từ ngày và đến ngày."); return; }
     if (end < start) { setErr("Ngày kết thúc phải sau ngày bắt đầu."); return; }
+    const pc = priceColumns(prices); if (typeof pc === "string") { setErr(pc); return; }
     setBusy(true);
-    const { error } = await supabase.from("contracts").update({
+    const { error } = await supabase.from("contracts").update({ ...pc,
       code: code.trim() || null, start_date: start, end_date: end || null, rent_amount: r, deposit_amount: d, billing_day: b, vehicles: Number(vehicles) || 0, note: note.trim() || null,
     }).eq("id", c.id);
     setBusy(false);
@@ -298,6 +306,7 @@ function EditContract({ c, onClose, onSaved }: { c: Contract; onClose: () => voi
           <label className="field" style={{ flex: "1 1 120px" }}><span>Số xe gửi</span>
             <input className="input num" inputMode="numeric" value={vehicles} onChange={(e) => setVehicles(e.target.value.replace(/\D/g, "").slice(0, 2))} /></label>
         </div>
+        <UnitPriceFields buildingId={c.building_id} value={prices} onChange={setPrices} idPrefix="e-p" />
         <label className="field"><span>Ghi chú</span><textarea className="input" style={{ minHeight: 60 }} value={note} onChange={(e) => setNote(e.target.value)} /></label>
         {err ? <div className="error-box" role="alert">{err}</div> : null}
         <button className="btn block" disabled={busy}>{busy ? "Đang lưu…" : "Lưu hợp đồng"}</button>
