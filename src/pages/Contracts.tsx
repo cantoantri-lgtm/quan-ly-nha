@@ -223,7 +223,7 @@ function ContractView({ c, canManage, canEdit, onClose, onChanged }: { c: Contra
         <VehiclesPanel contractId={c.id} active={c.status === "hieu_luc"} canEdit={canEdit} onChanged={onChanged} />
 
         <div className="row">
-          {canEdit && c.deposit_status === "chua_thu" && c.deposit_amount > 0 && c.status === "hieu_luc" ? <DepositPanel contractId={c.id} roomCode={c.rooms?.code ?? ""} deposit={c.deposit_amount} onDone={onChanged} /> : null}
+          {canEdit && c.deposit_status === "chua_thu" && c.deposit_amount > 0 && c.status === "hieu_luc" ? <DepositPanel contractId={c.id} buildingId={c.building_id} roomCode={c.rooms?.code ?? ""} deposit={c.deposit_amount} onDone={onChanged} /> : null}
           {canManage && c.deposit_status === "chua_thu" && c.deposit_amount > 0 && c.status === "hieu_luc" ? <button className="btn ghost sm" disabled={busy} title="Cọc đã thu trước khi dùng app, không ghi vào sổ thu chi" onClick={() => { if (window.confirm("Đánh dấu đã thu cọc mà không ghi tiền vào sổ thu chi? Chỉ dùng cho cọc đã thu trước khi dùng app.")) patch({ deposit_status: "da_thu" }, "Đã đánh dấu thu cọc."); }}>Cọc đã thu trước đây</button> : null}
           {canManage && c.deposit_status === "da_thu" ? <button className="btn ghost sm" disabled={busy} onClick={() => patch({ deposit_status: "da_hoan" }, "Đã đánh dấu hoàn cọc.")}>Đã hoàn cọc</button> : null}
           {canEdit && !c.sign_method ? <button className="btn ghost sm" disabled={busy} onClick={() => patch({ sign_method: "giay", signed_on: todayVN() }, "Đã ghi nhận ký giấy.")}>Ghi nhận đã ký giấy</button> : null}

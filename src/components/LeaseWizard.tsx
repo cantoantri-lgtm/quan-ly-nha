@@ -5,7 +5,7 @@ import { parseMoney, vnd } from "../lib/money";
 import { todayVN, ddmmyyyy } from "../lib/dates";
 import { uploadFile } from "../lib/files";
 import { accountIdError, ID_NAME, ID_PHOTOS, ID_TYPES, idError, normId, type IdType } from "../lib/idDoc";
-import type { PaySettings } from "../lib/vietqr";
+import { buildingBank, NO_BANK_MSG, type PaySettings } from "../lib/vietqr";
 import type { Building } from "../lib/labels";
 import { Combo, copyText, Sheet, tempPassword } from "./ui";
 import { ContractTerm } from "./ContractTerm";
@@ -103,7 +103,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
 
   useEffect(() => { if (contractId) void load(contractId, true); }, [contractId, load]);
   useEffect(() => {
-    supabase.from("payment_settings").select("bank_bin,bank_name,account_no,account_name").maybeSingle().then(({ data }) => setBank((data as PaySettings) ?? null));
+    buildingBank(building.id).then(setBank);
   }, []);
 
   // Khách chuyển khoản: kiểm tra 5 giây/lần, tiền về đủ thì xong
@@ -422,7 +422,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
                 <button type="button" className="btn block" disabled={busy} onClick={() => void saveBill()}>{busy ? "Đang lập…" : bill ? "Cập nhật phiếu và mã QR" : "Lập phiếu thu và mã QR"}</button>
               ) : bill && bank ? (
                 <PayQR bank={bank} amount={Number(bill.amount)} code={bill.pay_code} maxLen={50} toast={toast} note="Khách chuyển đúng số tiền và nội dung, app tự ghi nhận và chuyển phòng Đang cho thuê." />
-              ) : bill && bank === null ? <div className="error-box">Chưa cài tài khoản nhận tiền. Quản lý vào Quản trị → Thu tiền chuyển khoản để cài.</div> : null}
+              ) : bill && bank === null ? <div className="error-box">{NO_BANK_MSG}</div> : null}
               {bill && !paid ? (
                 <>
                   <div className="ai-wait small" role="status"><i /><i /><i /> Đang chờ tiền về, app tự kiểm tra mỗi 5 giây</div>

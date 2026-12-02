@@ -60,8 +60,8 @@ export default function PaymentSettingsPage() {
       <TopBar title="Thu tiền chuyển khoản" back="/quan-tri" />
       <main className="main stack">
         <form className="card stack" style={{ padding: 16 }} onSubmit={save}>
-          <b>Tài khoản nhận tiền thuê phòng</b>
-          <p className="muted small" style={{ margin: 0 }}>Dùng tài khoản đã liên kết với SePay. Khách quét mã QR sẽ chuyển thẳng vào tài khoản này.</p>
+          <b>Tài khoản chung (không còn dùng cho mã QR)</b>
+          <p className="muted small" style={{ margin: 0 }}>Từ 02/12/2026 mã QR dùng tài khoản riêng của từng toà (cài ở trang toà → Tài khoản nhận tiền của toà). Tài khoản chung dưới đây không còn hiện cho khách. Muốn app tự đánh dấu "đã thu", tài khoản của toà phải được thêm vào SePay.</p>
           {!loaded ? <div className="loading">Đang tải…</div> : (
             <>
               <label className="field"><span>Ngân hàng</span>

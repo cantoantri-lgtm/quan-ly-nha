@@ -6,6 +6,7 @@ import { todayVN } from "../lib/dates";
 import { parseMoney, vnd } from "../lib/money";
 import { Empty, Sheet, TopBar } from "../components/ui";
 import PayQR from "../components/PayQR";
+import { buildingBank } from "../lib/vietqr";
 import type { PaySettings } from "../lib/vietqr";
 import { invMonth, loadCustInvoices, payHref, type CustInvoice } from "../lib/custInvoices";
 import "../feedback.css";
@@ -50,9 +51,9 @@ export function transferContent(b: Pick<Bill, "kind" | "amount" | "pay_code" | "
 }
 export const BANK_NOTE_MAX = 50;
 
-function useBank() {
+function useBank(buildingId: string | null | undefined) {
   const [bank, setBank] = useState<PaySettings | null>(null);
-  useEffect(() => { supabase.rpc("customer_pay_info").then(({ data }) => setBank(((data as PaySettings[]) ?? [])[0] ?? null)); }, []);
+  useEffect(() => { setBank(null); buildingBank(buildingId).then(setBank); }, [buildingId]);
   return bank;
 }
 
@@ -72,13 +73,13 @@ function BillRow({ b, onClick, who }: { b: Bill; onClick: () => void; who?: bool
   );
 }
 
-/** Khách: xem khoản phải trả và chuyển khoản TPBank */
+/** Khách: xem khoản phải trả và chuyển khoản vào tài khoản của toà */
 export function MyPayments() {
   const { toast } = useSession();
-  const bank = useBank();
   const [rows, setRows] = useState<Bill[] | null>(null);
   const [invs, setInvs] = useState<CustInvoice[]>([]);
   const [sel, setSel] = useState<Bill | null>(null);
+  const bank = useBank(sel?.building_id);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
@@ -168,13 +169,12 @@ type Cust = { id: string; full_name: string; building_code: string | null; room_
 
 /** Nhân sự: tạo khoản thu, xác nhận đã nhận tiền */
 export function StaffPayments() {
-  const { toast, isManager } = useSession();
-  const bank = useBank();
+  const { toast } = useSession();
   const [rows, setRows] = useState<Bill[] | null>(null);
   const [filter, setFilter] = useState<Status | "all">("cho_xac_nhan");
   const [sel, setSel] = useState<Bill | null>(null);
   const [creating, setCreating] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const bank = useBank(sel?.building_id);
   const load = useCallback(async () => {
     const { data } = await supabase.from("customer_bills").select("*").order("created_at", { ascending: false }).limit(300);
     const bills = (data as Bill[]) ?? [];
@@ -207,8 +207,7 @@ export function StaffPayments() {
             </button>
           ))}
         </div>
-        {bank ? <p className="muted small" style={{ margin: 0 }}>Khách chuyển tới: {bank.bank_name} {bank.account_no} · {bank.account_name}
-          {isManager ? <> · <button className="btn ghost sm" onClick={() => setEditing(true)}>Sửa</button></> : null}</p> : null}
+        <p className="muted small" style={{ margin: 0 }}>Mã QR chuyển vào tài khoản của toà có khoản thu (cài ở trang toà → Tài khoản nhận tiền của toà).</p>
         {rows === null ? <div className="loading">Đang tải…</div> : list.length === 0 ? <Empty title="Không có khoản nào." />
           : list.map((b) => <BillRow key={b.id} b={b} who onClick={() => setSel(b)} />)}
       </main>
@@ -240,7 +239,6 @@ export function StaffPayments() {
         ) : null}
       </Sheet>
       <CreateBill open={creating} onClose={() => setCreating(false)} onDone={() => { setCreating(false); load(); }} />
-      <BankSheet open={editing} onClose={() => setEditing(false)} />
     </>
   );
 }
@@ -294,21 +292,3 @@ function CreateBill({ open, onClose, onDone }: { open: boolean; onClose: () => v
   );
 }
 
-function BankSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { toast } = useSession();
-  const [name, setName] = useState("");
-  useEffect(() => { if (open) supabase.rpc("customer_pay_info").then(({ data }) => setName(((data as PaySettings[]) ?? [])[0]?.account_name ?? "")); }, [open]);
-  async function save() {
-    const { error } = await supabase.from("customer_pay_account").update({ account_name: name.trim().toUpperCase(), updated_at: new Date().toISOString() }).eq("id", 1);
-    if (error) { toast(error.message); return; }
-    toast("Đã lưu tên chủ tài khoản."); onClose();
-  }
-  return (
-    <Sheet open={open} onClose={onClose} title="Tên chủ tài khoản TPBank">
-      <div className="stack">
-        <label className="field"><span>Tên chủ tài khoản (in hoa, không dấu)</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <button className="btn block" disabled={!name.trim()} onClick={save}>Lưu</button>
-      </div>
-    </Sheet>
-  );
-}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { friendlyError, supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
 import { parseMoney, vnd } from "../lib/money";
-import type { PaySettings } from "../lib/vietqr";
+import { buildingBank, NO_BANK_MSG, type PaySettings } from "../lib/vietqr";
 import PayQR from "./PayQR";
 
 type Bill = { id: string; pay_code: string; amount: number; status: string };
@@ -10,7 +10,7 @@ const fmt = (n: number) => new Intl.NumberFormat("vi-VN").format(Math.round(n));
 
 /** Thu tiền cọc trong hợp đồng (SQL 101): mã KH… riêng, QR chuyển khoản tự khớp hoặc xác nhận tiền mặt.
  *  Thanh toán xong hợp đồng tự chuyển "Đã thu cọc"; tiền cọc vào cột Tiền cọc của sổ thu chi. */
-export default function DepositPanel({ contractId, roomCode, deposit, onDone }: { contractId: string; roomCode: string; deposit: number; onDone: () => void }) {
+export default function DepositPanel({ contractId, buildingId, roomCode, deposit, onDone }: { contractId: string; buildingId: string; roomCode: string; deposit: number; onDone: () => void }) {
   const { toast } = useSession();
   const [open, setOpen] = useState(false);
   const [bill, setBill] = useState<Bill | null>(null);
@@ -28,9 +28,8 @@ export default function DepositPanel({ contractId, roomCode, deposit, onDone }: 
   useEffect(() => {
     if (!open) return;
     request();
-    supabase.from("payment_settings").select("bank_bin,bank_name,account_no,account_name").maybeSingle()
-      .then(({ data }) => setBank((data as PaySettings) ?? null));
-  }, [open, request]);
+    buildingBank(buildingId).then(setBank);
+  }, [open, request, buildingId]);
 
   // Khách đang chuyển khoản: kiểm tra mỗi 10 giây, tiền về thì báo xong
   useEffect(() => {
@@ -72,7 +71,7 @@ export default function DepositPanel({ contractId, roomCode, deposit, onDone }: 
         <small className="muted">Theo hợp đồng {vnd(deposit)}. Sửa nếu khách cọc số khác.</small></label>
       {changed ? <button className="btn secondary block" disabled={busy} onClick={updateQR}>Cập nhật mã QR theo {amt != null ? vnd(amt) : ""}</button> : null}
       {bill == null || bank === undefined ? <div className="loading">Đang tạo mã thu cọc…</div>
-        : bank === null ? <div className="error-box">Chưa cài tài khoản nhận tiền. Quản lý vào Quản trị → Thu tiền chuyển khoản để cài.</div>
+        : bank === null ? <div className="error-box">{NO_BANK_MSG}</div>
         : !changed ? <PayQR bank={bank} amount={Number(bill.amount)} code={bill.pay_code} maxLen={50} toast={toast} note="Khách chuyển đúng nội dung để app tự ghi nhận đã thu cọc." />
         : null}
       <button className="btn block" disabled={busy || amt == null || amt <= 0} onClick={cash}>{busy ? "Đang lưu…" : `Xác nhận đã thu tiền mặt${amt != null ? ` ${vnd(amt)}` : ""}`}</button>

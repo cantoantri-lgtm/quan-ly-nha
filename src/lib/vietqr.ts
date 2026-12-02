@@ -46,3 +46,12 @@ export function vietQrSvg(o: Parameters<typeof vietQrPayload>[0]): Promise<strin
 }
 
 export type PaySettings = { bank_bin: string; bank_name: string; account_no: string; account_name: string };
+
+/** Tài khoản nhận tiền của toà (SQL 129 pay_account). Không còn tài khoản chung: toà chưa cài thì trả null. */
+export async function buildingBank(buildingId: string | null | undefined): Promise<PaySettings | null> {
+  if (!buildingId) return null;
+  const { supabase } = await import("./supabase");
+  const { data } = await supabase.rpc("pay_account", { p_building: buildingId });
+  return ((data as PaySettings[] | null) ?? [])[0] ?? null;
+}
+export const NO_BANK_MSG = "Toà này chưa cài tài khoản nhận tiền. Quản lý mở trang toà → Tài khoản nhận tiền của toà để cài, rồi mới tạo được mã QR.";

@@ -6,7 +6,7 @@ import { ddmm, todayVN, type DateRange } from "../lib/dates";
 import { naturalCompare, parseMoney, vnd } from "../lib/money";
 import { Empty, Sheet, TopBar, copyText } from "../components/ui";
 import PayQR from "../components/PayQR";
-import type { PaySettings } from "../lib/vietqr";
+import { buildingBank, NO_BANK_MSG, type PaySettings } from "../lib/vietqr";
 import "../files.css";
 import "../table.css";
 import "../office.css";
@@ -63,7 +63,7 @@ export default function Invoices({ buildingId, embedded, range }: { buildingId?:
   }, [id, period, range?.from, range?.to]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setLoading(true); load(); }, [load]);
   useEffect(() => {
-    supabase.from("payment_settings").select("bank_bin,bank_name,account_no,account_name").maybeSingle().then(({ data }) => setBank((data as PaySettings) ?? null));
+    buildingBank(id).then(setBank);
   }, []);
 
   const sums = useMemo(() => {
@@ -234,7 +234,7 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
                 {inv.contracts?.tenants?.phone ? <a className="btn ghost sm" href={`sms:${inv.contracts.tenants.phone}?body=${encodeURIComponent(`Tiền phòng ${room(inv)} ${monthLabel(inv.period)}: ${link}`)}`}>Nhắn tin</a> : null}
               </div>
             </>
-          ) : <div className="error-box">Chưa cài tài khoản nhận tiền. Quản lý vào Quản trị → Thu tiền chuyển khoản để cài.</div>
+          ) : <div className="error-box">{NO_BANK_MSG}</div>
         ) : null}
 
         {inv.status === "chua_thu" && hasAdj ? (
