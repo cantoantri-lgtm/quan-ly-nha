@@ -9,6 +9,7 @@ import { Empty, Sheet, TopBar, Combo } from "../components/ui";
 import FileGallery from "../components/FileGallery";
 import ContractQR from "../components/ContractQR";
 import DepositPanel from "../components/DepositPanel";
+import CheckoutWizard, { CheckoutView } from "../components/CheckoutWizard";
 import { ContractTerm } from "../components/ContractTerm";
 import ElecStartField, { ElecStartView, elecStartColumns, elecStartError, emptyElecStart, type ElecStart } from "../components/ElecStartField";
 import { purgeQueued, uploadFile } from "../lib/files";
@@ -195,7 +196,7 @@ function NewContract({ buildingId, onClose, onSaved }: { buildingId: string; onC
 function ContractView({ c, canManage, canEdit, onClose, onChanged }: { c: Contract; canManage: boolean; canEdit: boolean; onClose: () => void; onChanged: () => void }) {
   const { toast } = useSession();
   const [busy, setBusy] = useState(false);
-  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [checkingOut, setCheckingOut] = useState(false);
   const [editing, setEditing] = useState(false);
 
   async function patch(p: Partial<Contract>, msg: string) {
@@ -204,7 +205,7 @@ function ContractView({ c, canManage, canEdit, onClose, onChanged }: { c: Contra
     setBusy(false);
     if (error) { toast(friendlyError(error)); return; }
     if (p.deposit_status === "da_hoan" || p.status === "da_ket_thuc" || p.status === "da_huy") void purgeQueued();   // xoá ảnh hiện trạng (SQL 130)
-    toast(msg); setConfirmEnd(false); onChanged();
+    toast(msg); onChanged();
   }
 
   return (
@@ -243,16 +244,15 @@ function ContractView({ c, canManage, canEdit, onClose, onChanged }: { c: Contra
           canUpload={canEdit} canDelete={canEdit}
           hint="Hợp đồng ký điện tử: tải file PDF đã ký (kèm chứng thư số / biên bản xác nhận) lên đây." />
 
-        {canEdit && c.status === "hieu_luc" ? (
-          confirmEnd ? (
-            <div className="row">
-              <span className="small" style={{ flex: 1 }}>Kết thúc hợp đồng hôm nay? Phòng sẽ chuyển về Trống.</span>
-              <button className="btn secondary sm" onClick={() => setConfirmEnd(false)}>Giữ lại</button>
-              <button className="btn danger sm" disabled={busy} onClick={() => patch({ status: "da_ket_thuc", end_date: todayVN() }, "Đã kết thúc hợp đồng.")}>Kết thúc</button>
-            </div>
-          ) : <button className="btn ghost" style={{ color: "var(--danger)" }} onClick={() => setConfirmEnd(true)}>Kết thúc hợp đồng</button>
-        ) : null}
+        {c.status === "da_ket_thuc" ? <CheckoutView contractId={c.id} buildingId={c.building_id} /> : null}
+
+        {canEdit && c.status === "hieu_luc"
+          ? <button className="btn ghost" style={{ color: "var(--danger)" }} onClick={() => setCheckingOut(true)}>Trả phòng (kết thúc hợp đồng)</button> : null}
       </div>
+      {checkingOut ? (
+        <CheckoutWizard buildingId={c.building_id} contractId={c.id} roomCode={c.rooms?.code ?? ""}
+          onClose={() => { setCheckingOut(false); onChanged(); }} onDone={(msg) => { setCheckingOut(false); toast(msg); onChanged(); }} />
+      ) : null}
       {editing ? <EditContract c={c} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); onChanged(); }} /> : null}
     </Sheet>
   );
