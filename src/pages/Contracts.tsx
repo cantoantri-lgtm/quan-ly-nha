@@ -15,6 +15,7 @@ import ElecStartField, { ElecStartView, elecStartColumns, elecStartError, emptyE
 import { purgeQueued, uploadFile } from "../lib/files";
 import type { Room } from "./BuildingDetail";
 import VehiclesPanel from "../components/VehiclesPanel";
+import BillingDayField from "../components/BillingDay";
 import { emptyPrices, priceColumns, pricesSummary, pricesText, UnitPriceFields, type Prices } from "../components/UnitPrices";
 import { ID_NAME, ID_PHOTOS, ID_TYPES, idError, normId, type IdType } from "../lib/idDoc";
 import "../files.css";
@@ -176,8 +177,7 @@ function NewContract({ buildingId, onClose, onSaved }: { buildingId: string; onC
           <label className="field" style={{ flex: "1 1 150px" }}><span>Tiền cọc</span><input id="c-dep" className="input num" inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value)} /></label>
         </div>
         <div className="row" style={{ alignItems: "flex-start" }}>
-          <label className="field" style={{ flex: "1 1 150px" }}><span>Hạn đóng tiền hằng tháng (ngày 1–28)</span>
-            <input id="c-bill" className="input num" inputMode="numeric" value={billing} onChange={(e) => setBilling(e.target.value.replace(/\D/g, ""))} /></label>
+          <div style={{ flex: "1 1 180px" }}><BillingDayField id="c-bill" value={billing} onChange={setBilling} /></div>
           <label className="field" style={{ flex: "1 1 120px" }}><span>Số xe gửi</span>
             <input id="c-veh" className="input num" inputMode="numeric" value={vehicles} onChange={(e) => setVehicles(e.target.value.replace(/\D/g, "").slice(0, 2))} /></label>
         </div>
@@ -215,7 +215,7 @@ function ContractView({ c, canManage, canEdit, onClose, onChanged }: { c: Contra
           {c.code ? <><dt>Số HĐ</dt><dd>{c.code}</dd></> : null}
           <dt>Trạng thái</dt><dd>{ST[c.status]}</dd>
           <dt>Hiệu lực</dt><dd>{ddmmyyyy(c.start_date)} → {c.end_date ? ddmmyyyy(c.end_date) : <b style={{ color: "var(--late)" }}>chưa có ngày kết thúc</b>}</dd>
-          <dt>Giá thuê</dt><dd className="num">{vnd(c.rent_amount)}/tháng · hạn ngày {c.billing_day}</dd>
+          <dt>Giá thuê</dt><dd className="num">{vnd(c.rent_amount)}/tháng · thu ngày {c.billing_day}{c.billing_day !== 3 ? " (riêng)" : ""}</dd>
           <dt>Tiền cọc</dt><dd className="num">{vnd(c.deposit_amount)} · {DEP[c.deposit_status]}</dd>
           <dt>Số xe tính phí</dt><dd className="num">{c.vehicles ?? 0} xe</dd>
           <dt>Đơn giá</dt><dd>{pricesSummary(c)}</dd>
@@ -301,8 +301,7 @@ function EditContract({ c, onClose, onSaved }: { c: Contract; onClose: () => voi
           <label className="field" style={{ flex: "1 1 150px" }}><span>Tiền cọc</span><input className="input num" inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value)} /></label>
         </div>
         <div className="row" style={{ alignItems: "flex-start" }}>
-          <label className="field" style={{ flex: "1 1 150px" }}><span>Hạn đóng tiền hằng tháng (ngày 1–28)</span>
-            <input className="input num" inputMode="numeric" value={billing} onChange={(e) => setBilling(e.target.value.replace(/\D/g, ""))} /></label>
+          <div style={{ flex: "1 1 180px" }}><BillingDayField id="e-bill" value={billing} onChange={setBilling} /></div>
           <label className="field" style={{ flex: "1 1 120px" }}><span>Số xe gửi</span>
             <input className="input num" inputMode="numeric" value={vehicles} onChange={(e) => setVehicles(e.target.value.replace(/\D/g, "").slice(0, 2))} /></label>
         </div>

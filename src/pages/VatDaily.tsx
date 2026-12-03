@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase, friendlyError } from "../lib/supabase";
 import { useSession } from "../lib/session";
 import { ddmmyyyy, todayVN } from "../lib/dates";
-import { vnd } from "../lib/money";
+import { paidViaLabel, paidViaShort, vnd } from "../lib/money";
 import { Empty, TopBar } from "../components/ui";
 import { InvoiceLines, type InvLine } from "./Invoices";
 import "../table.css";
@@ -64,7 +64,7 @@ export default function VatDaily() {
       rows.forEach((r, i) => {
         const [yy, mm, dd] = r.collected_at.split("-").map(Number);
         const day0 = new Date(Date.UTC(yy, mm - 1, dd));
-        const base = [i + 1, day0, r.tenant_name, r.id_number ?? "", r.id_address ?? "", r.phone ?? "", r.paid_via === "chuyen_khoan" ? "CK" : "TM/CK"];
+        const base = [i + 1, day0, r.tenant_name, r.id_number ?? "", r.id_address ?? "", r.phone ?? "", paidViaShort(r.paid_via)];
         if (r.lines?.length) {
           // Hoá đơn nhiều dòng: mỗi khoản một dòng hàng, thuế suất riêng (phòng 10%, điện 8%, nước 5%, dịch vụ 10%)
           r.lines.forEach((l) => ws.addRow([...base, l.detail ? `${l.label} (${l.detail})` : l.label, UNIT[l.k] ?? "Lần", 1,
@@ -76,7 +76,7 @@ export default function VatDaily() {
         const tax = inclusive ? pay - net : Math.round(pay * pct);
         const [y, m, d] = r.collected_at.split("-").map(Number);
         ws.addRow([i + 1, new Date(Date.UTC(y, m - 1, d)), r.tenant_name, r.id_number ?? "", r.id_address ?? "", r.phone ?? "",
-          r.paid_via === "chuyen_khoan" ? "CK" : "TM/CK", r.content, "Tháng", 1, net, net, rate, tax, net + tax]);
+          paidViaShort(r.paid_via), r.content, "Tháng", 1, net, net, rate, tax, net + tax]);
       });
       ws.getRow(1).font = { bold: true };
       ws.views = [{ state: "frozen", ySplit: 1 }];
@@ -100,7 +100,7 @@ export default function VatDaily() {
       ];
       rows.forEach((r, i) => ws.addRow([
         i + 1, r.tenant_name, r.id_number ?? "", r.id_address ?? "", r.phone ?? "", r.building_code, r.room_code, r.content,
-        Number(r.amount), r.paid_via === "chuyen_khoan" ? "Chuyển khoản" : "Nhân viên ghi nhận", r.txn_ref ?? "", r.collected_by_name ?? "",
+        Number(r.amount), r.paid_via === "chuyen_khoan" ? "Chuyển khoản" : `Nhân viên ghi nhận · ${paidViaLabel(r.paid_via).toLowerCase()}`, r.txn_ref ?? "", r.collected_by_name ?? "",
       ]));
       const t = ws.addRow(["", "TỔNG", "", "", "", "", "", "", total]); t.font = { bold: true };
       ws.getRow(1).font = { bold: true };

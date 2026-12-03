@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
 import { todayVN } from "../lib/dates";
-import { parseMoney, vnd } from "../lib/money";
+import { paidViaLabel, parseMoney, vnd } from "../lib/money";
 import { Empty, Sheet, TopBar } from "../components/ui";
 import PayQR from "../components/PayQR";
 import { buildingBank } from "../lib/vietqr";
@@ -115,7 +115,7 @@ export function MyPayments() {
                   <div className="name">Phòng {i.room_code} · tháng {invMonth(i.period)}</div>
                   <div className="muted small">
                     {i.status === "da_thu"
-                      ? `Đã thanh toán${i.paid_via === "chuyen_khoan" ? " · chuyển khoản" : ""}${i.txn_ref ? ` · mã GD ${i.txn_ref}` : ""}`
+                      ? `Đã thanh toán${i.paid_via && i.paid_via !== "thu_cong" ? ` · ${paidViaLabel(i.paid_via).replace(" (tự động)", "").toLowerCase()}` : ""}${i.txn_ref ? ` · mã GD ${i.txn_ref}` : ""}`
                       : `Chưa thanh toán · hạn ${dmy(i.due_date)}${i.due_date < todayVN() ? " · quá hạn" : ""} · bấm để xem QR`}
                   </div>
                 </div>

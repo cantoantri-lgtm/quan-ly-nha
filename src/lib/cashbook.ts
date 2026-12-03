@@ -1,3 +1,4 @@
+import { paidViaLabel } from "./money";
 import { supabase } from "./supabase";
 import { addDaysISO, rangeLabel, type DateRange } from "./dates";
 import { saveWorkbook } from "./xlsx";
@@ -99,7 +100,7 @@ export async function exportCashbook(b: { id: string; code: string; name: string
     t.addRow([`${i.period.slice(5, 7)}/${i.period.slice(0, 4)}`, i.contracts?.rooms?.code ?? "", i.contracts?.tenants?.full_name ?? "",
       by["Tiền phòng"] ?? null, by["Điện"] ?? null, by["Nước"] ?? null, by["Dịch vụ"] ?? null, by["Xe"] ?? null, by["Khác"] ?? null,
       Number(i.amount), dmy(i.due_date), i.status === "da_thu" ? "Đã thu" : "Chưa thu", dmy(i.collected_at),
-      i.status === "da_thu" ? (i.paid_via === "chuyen_khoan" ? "Chuyển khoản" : "Thu tay") : "",
+      i.status === "da_thu" ? paidViaLabel(i.paid_via) : "",
       i.txn_ref ?? (i.status === "da_thu" ? "" : i.transfer_note ?? "")]);
   }
   const tr = t.addRow(["", "", "Cộng", ...[4, 5, 6, 7, 8, 9, 10].map((c) => ({ formula: `SUM(${t.getColumn(c).letter}2:${t.getColumn(c).letter}${invs.length + 1})` }))]);

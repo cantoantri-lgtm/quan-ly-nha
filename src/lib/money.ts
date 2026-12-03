@@ -71,3 +71,16 @@ export function vndWords(n: number | null | undefined): string {
   const s = parts.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
   return s.charAt(0).toUpperCase() + s.slice(1) + " đồng";
 }
+
+/** Hình thức thu tiền (SQL 137). chuyen_khoan = SePay tự xác nhận; ck_tay = chuyển khoản, nhân viên xác nhận; tien_mat; thu_cong = dữ liệu cũ */
+export type PaidVia = "chuyen_khoan" | "ck_tay" | "tien_mat" | "thu_cong";
+export function paidViaLabel(v: string | null | undefined): string {
+  switch (v) {
+    case "chuyen_khoan": return "Chuyển khoản (tự động)";
+    case "ck_tay": return "Chuyển khoản";
+    case "tien_mat": return "Tiền mặt";
+    default: return "Thu tay";
+  }
+}
+/** Mã ngắn cho bảng kê hoá đơn GTGT: CK, TM hoặc TM/CK khi không rõ */
+export const paidViaShort = (v: string | null | undefined) => (v === "chuyen_khoan" || v === "ck_tay" ? "CK" : v === "tien_mat" ? "TM" : "TM/CK");

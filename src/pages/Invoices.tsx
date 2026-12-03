@@ -3,8 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { friendlyError, supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
 import { ddmm, todayVN, type DateRange } from "../lib/dates";
-import { naturalCompare, parseMoney, vnd } from "../lib/money";
-import { Empty, Sheet, TopBar, copyText } from "../components/ui";
+import { naturalCompare, paidViaLabel, parseMoney, vnd } from "../lib/money";
+import { Combo, Empty, Sheet, TopBar, copyText } from "../components/ui";
 import PayQR from "../components/PayQR";
 import { buildingBank, NO_BANK_MSG, type PaySettings } from "../lib/vietqr";
 import "../files.css";
@@ -13,7 +13,7 @@ import "../office.css";
 
 type Invoice = {
   id: string; contract_id: string; period: string; amount: number; due_date: string; status: "chua_thu" | "da_thu" | "huy";
-  collected_at: string | null; paid_via: "thu_cong" | "chuyen_khoan" | null; pay_code: string; note: string | null;
+  collected_at: string | null; paid_via: "thu_cong" | "chuyen_khoan" | "ck_tay" | "tien_mat" | null; pay_code: string; note: string | null;
   txn_ref: string | null; txn_at: string | null;   // mã giao dịch ngân hàng do SePay gửi (SQL 084)
   transfer_note: string | null;                    // nội dung chuyển khoản không dấu (SQL 087)
   lines: InvLine[] | null; vat_amount: number | null;
@@ -128,7 +128,7 @@ export default function Invoices({ buildingId, embedded, range }: { buildingId?:
                       <td className="num c-date" data-label="Hạn" style={{ whiteSpace: "nowrap" }}>{ddmm(i.due_date)}</td>
                       <td className="r num c-amt"><b>{vnd(i.amount)}</b></td>
                       <td className="c-st"><span className={`tag ${i.status === "da_thu" ? "st-ok" : late ? "st-late" : ""}`}>{i.status === "da_thu" ? "Đã thu" : late ? "Quá hạn" : "Chưa thu"}</span>
-                        {i.status === "da_thu" ? <><br /><span className="muted small">{i.collected_at ? ddmm(i.collected_at.slice(0, 10)) : ""}{i.paid_via === "chuyen_khoan" ? " · chuyển khoản" : " · thu tay"}</span></> : null}
+                        {i.status === "da_thu" ? <><br /><span className="muted small">{i.collected_at ? ddmm(i.collected_at.slice(0, 10)) : ""}{" · " + paidViaLabel(i.paid_via).toLowerCase()}</span></> : null}
                         {i.status === "da_thu" && i.txn_ref ? <><br /><span className="muted small num">GD {i.txn_ref}</span></> : null}</td>
                       <td className="cash-acts c-act"><button className="btn ghost sm" onClick={() => setOpenId(i.id)}>Xem</button></td>
                     </tr>
@@ -148,7 +148,11 @@ export default function Invoices({ buildingId, embedded, range }: { buildingId?:
 const fmtAmt = (n: number) => new Intl.NumberFormat("vi-VN").format(Math.round(n));
 
 function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice; bank: PaySettings | null; canUndo: boolean; onClose: () => void; onChanged: () => void }) {
-  const { toast } = useSession();
+  const { toast, isLeadUp } = useSession();
+  // Hình thức thu khi ghi nhận tay (SQL 137): tiền mặt chỉ lead sale trở lên
+  const [via, setVia] = useState<"ck_tay" | "tien_mat">("ck_tay");
+  const VIA: ["ck_tay" | "tien_mat", string][] = isLeadUp ? [["ck_tay", "Chuyển khoản (khách đã chuyển)"], ["tien_mat", "Tiền mặt"]] : [["ck_tay", "Chuyển khoản (khách đã chuyển)"]];
+  const viaText = via === "tien_mat" ? "tiền mặt" : "chuyển khoản";
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   // Form thu tiền: sửa số tiền phải thu khi app tính sai (SQL 100 invoice_adjust)
@@ -183,13 +187,13 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
   async function collectCash() {
     if (amt == null || amt <= 0) { toast("Nhập số tiền thu."); return; }
     if (changed && reason.trim().length < 5) { toast("Ghi lý do điều chỉnh (ít nhất 5 ký tự)."); return; }
-    if (!window.confirm(`Xác nhận đã nhận ${vnd(amt)} tiền mặt phòng ${room(inv)}?`)) return;
+    if (!window.confirm(`Xác nhận đã nhận ${vnd(amt)} ${viaText} phòng ${room(inv)}?`)) return;
     setBusy(true);
     if (changed && !(await adjust(amt, reason.trim()))) { setBusy(false); return; }
-    const { error } = await supabase.from("invoices").update({ status: "da_thu" }).eq("id", inv.id);
+    const { error } = await supabase.from("invoices").update({ status: "da_thu", paid_via: via }).eq("id", inv.id);
     setBusy(false);
     if (error) { toast(friendlyError(error)); return; }
-    toast(`Đã ghi nhận thu ${vnd(amt)} tiền mặt.`); setCollect(false); onChanged();
+    toast(`Đã ghi nhận thu ${vnd(amt)} ${viaText}.`); setCollect(false); onChanged();
   }
 
   // Khách đang chuyển khoản: tự làm mới mỗi 10 giây để thấy "Đã thu" ngay khi tiền về
@@ -213,7 +217,7 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
       <div className="stack">
         <div className="row" style={{ justifyContent: "space-between" }}>
           <b className="num" style={{ fontSize: 20 }}>{vnd(inv.amount)}</b>
-          {inv.status === "da_thu" ? <span className="paid-stamp">Đã thu{inv.paid_via === "chuyen_khoan" ? " · chuyển khoản" : ""}</span> : <span className="tag">Hạn {ddmm(inv.due_date)}</span>}
+          {inv.status === "da_thu" ? <span className="paid-stamp">Đã thu · {paidViaLabel(inv.paid_via).toLowerCase()}</span> : <span className="tag">Hạn {ddmm(inv.due_date)}</span>}
         </div>
         {inv.status === "da_thu" && inv.paid_via === "chuyen_khoan" && inv.txn_ref ? (
           <div className="row small" style={{ gap: 6, flexWrap: "wrap" }}>
@@ -258,11 +262,14 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
               {changed && bank ? (
                 <button className="btn secondary block" disabled={busy} onClick={updateQR}>Cập nhật mã QR chuyển khoản theo {amt != null ? vnd(amt) : ""}</button>
               ) : null}
-              <button className="btn block" disabled={busy || amt == null || amt <= 0} onClick={collectCash}>{busy ? "Đang lưu…" : `Xác nhận đã thu tiền mặt${amt != null ? ` ${vnd(amt)}` : ""}`}</button>
+              <label className="field"><span>Hình thức thu</span>
+                <Combo id="inv-via" value={via} options={VIA} onChange={setVia} label="Hình thức thu" />
+                {!isLeadUp ? <small className="muted">Thu tiền mặt do lead sale trở lên ghi nhận.</small> : null}</label>
+              <button className="btn block" disabled={busy || amt == null || amt <= 0} onClick={collectCash}>{busy ? "Đang lưu…" : `Xác nhận đã thu ${viaText}${amt != null ? ` ${vnd(amt)}` : ""}`}</button>
               <button type="button" className="btn ghost sm" onClick={() => { setCollect(false); setAmtStr(fmtAmt(inv.amount)); setReason(""); }}>Huỷ</button>
             </div>
           ) : (
-            <button className="btn block" disabled={busy} onClick={() => setCollect(true)}>Thu tiền mặt / điều chỉnh số tiền</button>
+            <button className="btn block" disabled={busy} onClick={() => setCollect(true)}>Ghi nhận đã thu / điều chỉnh số tiền</button>
           )
         ) : canUndo ? (
           confirm ? (

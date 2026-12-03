@@ -11,6 +11,7 @@ import { Combo, copyText, Sheet, tempPassword } from "./ui";
 import { ContractTerm } from "./ContractTerm";
 import ElecStartField, { elecStartColumns, elecStartError, emptyElecStart, type ElecStart } from "./ElecStartField";
 import VehiclesPanel from "./VehiclesPanel";
+import BillingDayField from "./BillingDay";
 import { buildingPrices, emptyPrices, priceColumns, pricesText, UnitPriceFields, type Prices } from "./UnitPrices";
 import FileGallery from "./FileGallery";
 import PayQR from "./PayQR";
@@ -43,7 +44,7 @@ const mmyyyy = (m: string) => `${m.slice(5, 7)}/${m.slice(0, 4)}`;
 export default function LeaseWizard({ building, room, contractId, onClose, onDone }: {
   building: Building; room: LeaseRoom; contractId?: string | null; onClose: () => void; onDone: (msg: string) => void;
 }) {
-  const { toast } = useSession();
+  const { toast, isLeadUp } = useSession();
   const [cid, setCid] = useState<string | null>(contractId ?? null);
   const [saved, setSaved] = useState<Saved | null>(null);
   const [loading, setLoading] = useState(!!contractId);
@@ -65,6 +66,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
   const [cDep, setCDep] = useState("");
   const [fContract, setFContract] = useState<File[]>([]);
   const [prices, setPrices] = useState<Prices>(emptyPrices);
+  const [billDay, setBillDay] = useState("3");
   // Bước 3
   const [elecStart, setElecStart] = useState<ElecStart>(emptyElecStart);
   // Bước 4: hiện trạng phòng lúc nhận
@@ -84,7 +86,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
 
   const load = useCallback(async (id: string, jump = false) => {
     const [c, occ, f, b, h] = await Promise.all([
-      supabase.from("contracts").select("tenant_id,start_date,end_date,rent_amount,deposit_amount,elec_start,elec_start_at,prepaid_to,status,handover_note,elec_price,water_price,vehicle_fee,service_fee").eq("id", id).single(),
+      supabase.from("contracts").select("tenant_id,start_date,end_date,rent_amount,deposit_amount,elec_start,elec_start_at,prepaid_to,status,handover_note,elec_price,water_price,vehicle_fee,service_fee,billing_day").eq("id", id).single(),
       supabase.from("contract_occupants").select("tenant_id,tenants(full_name)").eq("contract_id", id).is("move_out", null),
       supabase.from("files").select("id", { count: "exact", head: true }).eq("kind", "hop_dong").eq("contract_id", id),
       supabase.from("customer_bills").select("id,pay_code,amount,status,lines,note").eq("contract_id", id).eq("kind", "nhan_phong").neq("status", "huy").order("created_at", { ascending: false }).limit(1).maybeSingle(),
@@ -92,7 +94,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
     ]);
     if (c.error) { setErr(friendlyError(c.error)); setLoading(false); return; }
     const k = c.data as { tenant_id: string; start_date: string; end_date: string | null; rent_amount: number; deposit_amount: number; elec_start: number | null; elec_start_at: string | null; prepaid_to: string | null; status: string; handover_note: string | null;
-      elec_price: number | null; water_price: number | null; vehicle_fee: number | null; service_fee: number | null };
+      elec_price: number | null; water_price: number | null; vehicle_fee: number | null; service_fee: number | null; billing_day: number };
     const acc = await supabase.from("customer_profiles").select("id", { count: "exact", head: true }).eq("tenant_id", k.tenant_id);
     const names = ((occ.data ?? []) as unknown as { tenant_id: string; tenants: { full_name: string } | null }[])
       .sort((a) => (a.tenant_id === k.tenant_id ? -1 : 1)).map((o) => o.tenants?.full_name ?? "");
@@ -100,7 +102,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
       files: f.count ?? 0, elec: k.elec_start, elecAt: k.elec_start_at, prepaidTo: k.prepaid_to, hasAccount: (acc.count ?? 0) > 0,
       handoverNote: k.handover_note ?? "", photos: h.count ?? 0 };
     setSaved(s);
-    setHNote(s.handoverNote); setHCount(s.photos); setPrices(pricesText(k));
+    setHNote(s.handoverNote); setHCount(s.photos); setPrices(pricesText(k)); setBillDay(String(k.billing_day ?? 3));
     setCStart(s.start); setCEnd(s.end ?? ""); setCRent(fmt(s.rent)); setCDep(s.deposit ? fmt(s.deposit) : "");
     const bb = (b.data as Bill | null) ?? null;
     setBill(bb);
@@ -196,7 +198,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
     }
     let id = cid;
     const rep = people.find((x) => x.key === repKey) ?? people[0];
-    const fields = { start_date: cStart, end_date: cEnd, rent_amount: rentN, deposit_amount: depN, ...pc };
+    const fields = { start_date: cStart, end_date: cEnd, rent_amount: rentN, deposit_amount: depN, ...pc, ...(isLeadUp ? { billing_day: Number(billDay) || 3 } : {}) };
     if (!id) {
       const c = await supabase.from("contracts").insert({ room_id: room.id, tenant_id: D.tenants[rep.key].id, billing_day: 3, status: "cho_thanh_toan", ...fields }).select("id").single();
       if (c.error) return stop(`Chưa lưu được hồ sơ: ${friendlyError(c.error)}`);
@@ -282,12 +284,12 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
     const b = data as Bill; setBill(b); setSaved((s) => (s ? { ...s, prepaidTo } : s));
     return b;
   }
-  async function confirmPaid() {
+  async function confirmPaid(cash = false) {
     const b = dirty ? await saveBill() : bill;
     if (!b) return;
-    if (!window.confirm(`Xác nhận đã nhận đủ ${vnd(Number(b.amount))} của phòng ${room.code}? Phòng sẽ chuyển Đang cho thuê.`)) return;
+    if (!window.confirm(`Xác nhận đã nhận đủ ${vnd(Number(b.amount))} ${cash ? "tiền mặt" : "chuyển khoản"} của phòng ${room.code}? Phòng sẽ chuyển Đang cho thuê.`)) return;
     setBusy(true);
-    const { error } = await supabase.rpc("cbill_set", { p_bill: b.id, p_action: "xac_nhan" });
+    const { error } = await supabase.rpc("cbill_set", { p_bill: b.id, p_action: cash ? "tien_mat" : "xac_nhan" });
     if (error) { setBusy(false); setErr(friendlyError(error)); return; }
     const { data } = await supabase.from("customer_bills").select("note").eq("id", b.id).maybeSingle();
     setBusy(false);
@@ -404,6 +406,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
                 <label className="field" style={{ flex: "1 1 150px" }}><span>Tiền cọc</span><input className="input num" inputMode="decimal" value={cDep} onChange={(e) => setCDep(e.target.value)} /></label>
               </div>
               {room.rent_mode === "thang" ? <UnitPriceFields buildingId={building.id} value={prices} onChange={setPrices} idPrefix="l-p" /> : null}
+              {room.rent_mode === "thang" ? <BillingDayField id="l-bill" value={billDay} onChange={setBillDay} /> : null}
               <label className="field"><span>File hợp đồng{saved?.files ? ` (đã có ${saved.files} file, thêm nếu cần)` : " * (ảnh chụp hoặc PDF)"}</span>
                 <input className="input" type="file" multiple accept="image/*,application/pdf" onChange={(e) => setFContract([...(e.target.files ?? [])])} />
                 {fContract.length ? <small className="muted">{fContract.map((f) => f.name).join(", ")}</small> : null}</label>
@@ -473,8 +476,9 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
               {bill && !paid ? (
                 <>
                   <div className="ai-wait small" role="status"><i /><i /><i /> Đang chờ tiền về, app tự kiểm tra mỗi 5 giây</div>
-                  <button type="button" className="btn secondary block" disabled={busy} onClick={() => void confirmPaid()}>Đã nhận đủ tiền (tiền mặt hoặc chuyển sai nội dung)</button>
-                  <small className="muted">Sale tự xác nhận thì Kế toán sẽ đối soát lại trong mục Báo cáo → Đối soát.</small>
+                  <button type="button" className="btn secondary block" disabled={busy} onClick={() => void confirmPaid()}>Đã nhận đủ chuyển khoản (khách chuyển sai nội dung)</button>
+                  {isLeadUp ? <button type="button" className="btn secondary block" disabled={busy} onClick={() => void confirmPaid(true)}>Đã nhận đủ tiền mặt</button> : null}
+                  <small className="muted">{isLeadUp ? "" : "Khách trả tiền mặt thì báo lead sale ghi nhận. "}Xác nhận tay thì Kế toán đối soát lại trong mục Báo cáo → Đối soát.</small>
                 </>
               ) : null}
             </section>
