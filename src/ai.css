@@ -145,3 +145,15 @@
   body.ai-printing .ai-panel, body.ai-printing .ai-back { display: none !important; }
   body.ai-printing .ai-week, body.ai-printing .ai-card { break-inside: avoid; border-color: #ccc; }
 }
+
+.ai-table { margin: 0; border: 1px solid var(--line); border-radius: 12px; padding: 10px 0 4px; background: var(--surface); min-width: 0; }
+.ai-table figcaption { font-size: 13px; font-weight: 650; margin: 0 10px 6px; }
+.ai-table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.ai-table-scroll:focus-visible { outline: 2px solid var(--ai); outline-offset: -2px; }
+.ai-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ai-table th, .ai-table td { padding: 7px 10px; text-align: left; white-space: nowrap; border-top: 1px solid var(--line); }
+.ai-table thead th { border-top: 0; color: var(--muted); font-size: 12px; font-weight: 650; vertical-align: bottom; white-space: normal; min-width: 64px; }
+.ai-table tbody th { font-weight: 650; position: sticky; left: 0; background: var(--surface); }
+.ai-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.ai-table tfoot th, .ai-table tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
+.ai-table tfoot th { position: sticky; left: 0; background: var(--surface); }

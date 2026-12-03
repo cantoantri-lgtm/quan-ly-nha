@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { useSession } from "../lib/session";
 import { ddmmyyyy } from "../lib/dates";
-import { taskLinkFrom, type AiAnswer, type AiChart } from "../lib/ai";
+import { taskLinkFrom, type AiAnswer, type AiChart, type AiTable } from "../lib/ai";
 import "../ai.css";
 
 const COLORS = ["var(--ai)", "var(--ai-2)", "var(--brand)", "var(--late)"];
@@ -67,7 +67,29 @@ export function AiChartView({ chart }: { chart: AiChart }) {
   );
 }
 
-/** Câu trả lời AI: kết luận, chỉ số, biểu đồ, nguyên nhân, giải pháp, dữ liệu đã dùng */
+/** Bảng số liệu AI: cuộn ngang trên điện thoại, cột số căn phải, dòng tổng in đậm */
+export function AiTableView({ t }: { t: AiTable }) {
+  return (
+    <figure className="ai-table">
+      {t.title ? <figcaption>{t.title}</figcaption> : null}
+      <div className="ai-table-scroll" tabIndex={0} role="region" aria-label={t.title || "Bảng số liệu"}>
+        <table>
+          <thead><tr>{t.columns.map((c, i) => <th key={i} scope="col" className={c.numeric ? "num" : undefined}>{c.name}</th>)}</tr></thead>
+          <tbody>
+            {t.rows.map((r, ri) => (
+              <tr key={ri}>{r.map((v, i) => (i === 0 ? <th key={i} scope="row">{v}</th> : <td key={i} className={t.columns[i]?.numeric ? "num" : undefined}>{v}</td>))}</tr>
+            ))}
+          </tbody>
+          {t.total.length ? (
+            <tfoot><tr>{t.total.map((v, i) => (i === 0 ? <th key={i} scope="row">{v}</th> : <td key={i} className={t.columns[i]?.numeric ? "num" : undefined}>{v}</td>))}</tr></tfoot>
+          ) : null}
+        </table>
+      </div>
+    </figure>
+  );
+}
+
+/** Câu trả lời AI: kết luận, chỉ số, bảng, biểu đồ, nguyên nhân, giải pháp, dữ liệu đã dùng */
 export function AiAnswerView({ a, onFollow, compact }: { a: AiAnswer; onFollow?: (q: string) => void; compact?: boolean }) {
   const { buildings } = useSession();
   return (
@@ -82,6 +104,7 @@ export function AiAnswerView({ a, onFollow, compact }: { a: AiAnswer; onFollow?:
           ))}
         </div>
       ) : null}
+      {(a.tables ?? []).map((t, i) => <AiTableView key={i} t={t} />)}
       <AiChartView chart={a.chart} />
       {a.causes.length ? (
         <section className="ai-sec">

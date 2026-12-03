@@ -60,6 +60,26 @@ const SCHEMA = {
       },
       required: ["type", "title", "unit", "labels", "series"],
     },
+    tables: {
+      type: "ARRAY", description: "1–2 bảng số liệu, luôn có ít nhất 1 bảng",
+      items: {
+        type: "OBJECT",
+        properties: {
+          title: { type: "STRING" },
+          columns: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: { name: { type: "STRING" }, numeric: { type: "BOOLEAN", description: "Cột số (căn phải)" } },
+              required: ["name", "numeric"],
+            },
+          },
+          rows: { type: "ARRAY", items: { type: "ARRAY", items: { type: "STRING" } }, description: "Mỗi dòng là mảng ô đã định dạng, đủ số cột" },
+          total: { type: "ARRAY", items: { type: "STRING" }, description: "Dòng tổng cộng đủ số cột, hoặc mảng rỗng" },
+        },
+        required: ["title", "columns", "rows", "total"],
+      },
+    },
     causes: { type: "ARRAY", items: { type: "STRING" }, description: "Nguyên nhân, mỗi ý 1 câu, dựa trên số liệu" },
     solutions: {
       type: "ARRAY",
@@ -78,7 +98,7 @@ const SCHEMA = {
     sources: { type: "ARRAY", items: { type: "STRING", enum: SOURCES } },
     followups: { type: "ARRAY", items: { type: "STRING" }, description: "2–3 câu hỏi tiếp gợi ý, ngắn" },
   },
-  required: ["title", "summary", "kpis", "chart", "causes", "solutions", "sources", "followups"],
+  required: ["title", "summary", "kpis", "tables", "chart", "causes", "solutions", "sources", "followups"],
 };
 
 function vnToday() {
@@ -107,7 +127,8 @@ const RULES = `Quy tắc:
 9. Công ty nghỉ Chủ nhật. Toà khách sạn cho thuê theo đêm nên không có hợp đồng tháng.
 10. Câu hỏi ngoài phạm vi số liệu kinh doanh (VD chuyện riêng, lương, thông tin cá nhân khách) thì từ chối lịch sự trong summary, các mảng để rỗng.
 11. "Hợp đồng & CCCD" chỉ có trạng thái theo phòng (đã có hợp đồng chưa, đủ giấy tờ chưa, thiếu số / đồng ý lưu / ảnh), không có tên hay số giấy tờ. Trả lời được câu hỏi phòng nào đã / chưa có hợp đồng, phòng nào thiếu CCCD; liệt kê mã phòng theo toà. Không đoán tên khách.
-12. "Điện các phòng & toà": kỳ ghi điện hiện tại (current_period), từng toà có số phòng cần ghi, đã ghi, danh sách mã phòng chưa ghi (rooms_not_recorded), kWh từng phòng kỳ này và kỳ trước (room_kwh), và bảng so sánh compare theo kỳ: building_kwh (đồng hồ tổng toà), rooms_kwh (tổng các phòng), diff_kwh và diff_pct (chênh lệch). Câu hỏi về phòng chưa ghi số điện: liệt kê mã phòng theo toà. Phòng tăng hoặc giảm điện bất thường: so kwh_this với kwh_prev (từ 30% trở lên là đáng chú ý). Chênh lệch toà: chỉ kết luận khi complete = true; nếu building_kwh null thì nói toà chưa ghi đồng hồ tổng điện; nếu còn phòng chưa ghi thì nói chênh lệch chưa chính xác. Chênh lệch trên 15% là cao, gợi ý kiểm tra điện khu chung, phòng trống, đồng hồ hoặc câu trộm. Tiền điện = kWh × elec_price.`;
+12. "Điện các phòng & toà": kỳ ghi điện hiện tại (current_period), từng toà có số phòng cần ghi, đã ghi, danh sách mã phòng chưa ghi (rooms_not_recorded), kWh từng phòng kỳ này và kỳ trước (room_kwh), và bảng so sánh compare theo kỳ: building_kwh (đồng hồ tổng toà), rooms_kwh (tổng các phòng), diff_kwh và diff_pct (chênh lệch). Câu hỏi về phòng chưa ghi số điện: liệt kê mã phòng theo toà. Phòng tăng hoặc giảm điện bất thường: so kwh_this với kwh_prev (từ 30% trở lên là đáng chú ý). Chênh lệch toà: chỉ kết luận khi complete = true; nếu building_kwh null thì nói toà chưa ghi đồng hồ tổng điện; nếu còn phòng chưa ghi thì nói chênh lệch chưa chính xác. Chênh lệch trên 15% là cao, gợi ý kiểm tra điện khu chung, phòng trống, đồng hồ hoặc câu trộm. Tiền điện = kWh × elec_price.
+13. tables: LUÔN có ít nhất 1 bảng số liệu (tối đa 2), kể cả khi đã có kpis và chart. Người dùng nêu dòng/cột cụ thể thì làm đúng các dòng/cột đó, đúng thứ tự và đúng tên cột họ dùng. Không nêu thì tự chọn bảng chi tiết nhất cho câu hỏi (thường dòng là toà, sale, phòng hoặc tháng). Mỗi ô là chuỗi đã định dạng theo quy tắc 2; cột số đặt numeric = true. Số lượng phòng ghi số nguyên. Có thể cộng được thì thêm dòng tổng (total, đủ số cột, ô đầu "Tổng"), không thì total rỗng. Ô không có trong DỮ LIỆU ghi "–" và nói rõ trong summary là chưa có dữ liệu đó. Tối đa 8 cột, 40 dòng; nhiều hơn thì giữ các dòng quan trọng nhất và ghi rõ trong tiêu đề bảng.`;
 
 // Model bận (503, 500, 502, 504), hết lượt riêng của model (429) hoặc chờ quá lâu: chuyển sang model kế tiếp
 const BUSY = [429, 500, 502, 503, 504];
@@ -119,7 +140,7 @@ async function callGemini(key: string, contents: unknown[], system: string) {
   for (const { model, level } of MODELS) {
     const t0 = performance.now();
     const generationConfig: Record<string, unknown> = {
-      responseMimeType: "application/json", responseSchema: SCHEMA, temperature: 0.3, maxOutputTokens: 8192,
+      responseMimeType: "application/json", responseSchema: SCHEMA, temperature: 0.3, maxOutputTokens: 16384,
     };
     if (level) generationConfig.thinkingConfig = { thinkingLevel: level };
     let res: Response;
@@ -173,6 +194,12 @@ function clean(d: Record<string, unknown>) {
       label: s(k?.label, 50), value: s(k?.value, 30), note: s(k?.note, 80),
       tone: ["good", "bad", "neutral"].includes(String(k?.tone)) ? k.tone : "neutral",
     })),
+    tables: arr(d.tables).slice(0, 2).map((t: Record<string, unknown>) => {
+      const cols = arr(t?.columns).slice(0, 8).map((c: Record<string, unknown>) => ({ name: s(c?.name, 40), numeric: !!c?.numeric }));
+      const row = (r: unknown) => cols.map((_, i) => s(arr(r)[i], 60));
+      const total = arr(t?.total);
+      return { title: s(t?.title, 100), columns: cols, rows: arr(t?.rows).slice(0, 40).map(row), total: total.length ? row(total) : [] };
+    }).filter((t) => t.columns.length && t.rows.length),
     chart: { type: series.length && labels.length && ["bar", "line"].includes(String(chart.type)) ? chart.type : "none",
       title: s(chart.title, 80), unit: s(chart.unit, 20), labels, series },
     causes: arr(d.causes).slice(0, 6).map((x) => s(x, 400)).filter(Boolean),

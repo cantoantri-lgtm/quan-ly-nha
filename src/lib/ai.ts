@@ -8,9 +8,10 @@ import { addDaysISO, todayVN } from "./dates";
 
 export type AiKpi = { label: string; value: string; note: string; tone: "good" | "bad" | "neutral" };
 export type AiChart = { type: "bar" | "line" | "none"; title: string; unit: string; labels: string[]; series: { name: string; values: number[] }[] };
+export type AiTable = { title: string; columns: { name: string; numeric: boolean }[]; rows: string[][]; total: string[] };
 export type AiSolution = { text: string; task_title: string; building: string; priority: string; due_in_days: number };
 export type AiAnswer = {
-  title: string; summary: string; kpis: AiKpi[]; chart: AiChart; causes: string[]; solutions: AiSolution[];
+  title: string; summary: string; kpis: AiKpi[]; tables?: AiTable[]; chart: AiChart; causes: string[]; solutions: AiSolution[];
   sources: string[]; followups: string[]; as_of: string; model?: string;
 };
 export type AiContext = { building?: string; project?: string; label?: string };
