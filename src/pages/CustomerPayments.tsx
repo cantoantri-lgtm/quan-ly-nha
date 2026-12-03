@@ -116,7 +116,7 @@ export function MyPayments() {
                   <div className="muted small">
                     {i.status === "da_thu"
                       ? `Đã thanh toán${i.paid_via && i.paid_via !== "thu_cong" ? ` · ${paidViaLabel(i.paid_via).replace(" (tự động)", "").toLowerCase()}` : ""}${i.txn_ref ? ` · mã GD ${i.txn_ref}` : ""}`
-                      : `Chưa thanh toán · hạn ${dmy(i.due_date)}${i.due_date < todayVN() ? " · quá hạn" : ""} · bấm để xem QR`}
+                      : `${i.finalized ? "Chưa thanh toán" : "Tạm tính, chờ nhân viên chốt"} · hạn ${dmy(i.due_date)}${i.due_date < todayVN() ? " · quá hạn" : ""} · bấm để xem QR`}
                   </div>
                   {i.status === "chua_thu" && i.lines?.length ? (
                     <div className="small stack" style={{ gap: 2, marginTop: 6 }}>
@@ -128,7 +128,7 @@ export function MyPayments() {
                     </div>
                   ) : null}
                 </div>
-                <b className="num">{vnd(i.amount)}</b>
+                <span style={{ textAlign: "right" }}><b className="num">{vnd(i.amount)}</b>{i.status === "chua_thu" && !i.finalized ? <><br /><span className="tag">Tạm tính</span></> : null}</span>
               </a>
             ))}
           </>

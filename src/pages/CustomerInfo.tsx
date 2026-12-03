@@ -114,7 +114,7 @@ export default function CustomerInfo() {
             <div key={i.id} className="row small" style={{ justifyContent: "space-between", marginTop: 6, flexWrap: "nowrap", gap: 8 }}>
               <span>Hoá đơn tiền phòng {invMonth(i.period)} · hạn {dmy(i.due_date).slice(0, 5)}{i.due_date < today ? " · quá hạn" : ""}</span>
               <span className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
-                <span className="num" style={{ whiteSpace: "nowrap" }}>{vnd(i.amount)}</span>
+                <span className="num" style={{ whiteSpace: "nowrap" }}>{vnd(i.amount)}{i.status === "chua_thu" && !i.finalized ? " (tạm tính)" : ""}</span>
                 {staff ? null : <a className="btn sm" href={payHref(i.pay_code)}>Trả</a>}
               </span>
             </div>

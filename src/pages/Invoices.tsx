@@ -13,7 +13,7 @@ import "../office.css";
 
 type Invoice = {
   id: string; contract_id: string; period: string; amount: number; due_date: string; status: "chua_thu" | "da_thu" | "huy";
-  collected_at: string | null; paid_via: "thu_cong" | "chuyen_khoan" | "ck_tay" | "tien_mat" | null; pay_code: string; note: string | null;
+  collected_at: string | null; paid_via: "thu_cong" | "chuyen_khoan" | "ck_tay" | "tien_mat" | null; finalized_at?: string | null; pay_code: string; note: string | null;
   txn_ref: string | null; txn_at: string | null;   // mã giao dịch ngân hàng do SePay gửi (SQL 084)
   transfer_note: string | null;                    // nội dung chuyển khoản không dấu (SQL 087)
   lines: InvLine[] | null; vat_amount: number | null;
@@ -52,7 +52,7 @@ export default function Invoices({ buildingId, embedded, range }: { buildingId?:
 
   const load = useCallback(async () => {
     let q = supabase.from("invoices")
-      .select("id,contract_id,period,amount,due_date,status,collected_at,paid_via,pay_code,note,lines,vat_amount,txn_ref,txn_at,transfer_note, contracts(rooms(code), tenants(full_name,phone))")
+      .select("id,contract_id,period,amount,due_date,status,collected_at,paid_via,pay_code,note,lines,vat_amount,txn_ref,txn_at,transfer_note,finalized_at, contracts(rooms(code), tenants(full_name,phone))")
       .eq("building_id", id!).neq("status", "huy");
     q = range
       ? q.or(`and(period.gte.${range.from.slice(0, 8)}01,period.lte.${range.to.slice(0, 8)}01),and(collected_at.gte.${range.from},collected_at.lte.${range.to})`)
@@ -128,6 +128,7 @@ export default function Invoices({ buildingId, embedded, range }: { buildingId?:
                       <td className="num c-date" data-label="Hạn" style={{ whiteSpace: "nowrap" }}>{ddmm(i.due_date)}</td>
                       <td className="r num c-amt"><b>{vnd(i.amount)}</b></td>
                       <td className="c-st"><span className={`tag ${i.status === "da_thu" ? "st-ok" : late ? "st-late" : ""}`}>{i.status === "da_thu" ? "Đã thu" : late ? "Quá hạn" : "Chưa thu"}</span>
+                        {i.status === "chua_thu" ? <><br /><span className="muted small">{i.finalized_at ? "Đã chốt" : "Tạm tính"}</span></> : null}
                         {i.status === "da_thu" ? <><br /><span className="muted small">{i.collected_at ? ddmm(i.collected_at.slice(0, 10)) : ""}{" · " + paidViaLabel(i.paid_via).toLowerCase()}</span></> : null}
                         {i.status === "da_thu" && i.txn_ref ? <><br /><span className="muted small num">GD {i.txn_ref}</span></> : null}</td>
                       <td className="cash-acts c-act"><button className="btn ghost sm" onClick={() => setOpenId(i.id)}>Xem</button></td>
@@ -181,9 +182,17 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
     if (amt == null || amt < 0) { toast("Nhập số tiền thu."); return; }
     const w = needWhy(); if (w) { toast(w); return; }
     setBusy(true);
-    const ok = await adjust(amt, reason.trim());
+    const ok = changed ? await adjust(amt, reason.trim(), false) : true;
+    if (ok) await finalize();
+    else setBusy(false);
+  }
+  /** Chốt số tiền (SQL 139): khách thấy "đã chốt" thay cho "tạm tính", nhận thông báo kèm mã QR */
+  async function finalize() {
+    setBusy(true);
+    const { error } = await supabase.rpc("invoice_finalize", { p_invoice: inv.id });
     setBusy(false);
-    if (ok) { toast("Đã chốt số tiền. Khách thấy số mới và mã QR trong app, kèm thông báo."); setCollect(false); onChanged(); }
+    if (error) { toast(friendlyError(error)); return; }
+    toast("Đã chốt số tiền. Khách nhận thông báo và thấy mã QR trong app."); setCollect(false); onChanged();
   }
   async function resetAuto() {
     setBusy(true);
@@ -252,6 +261,14 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
           <div className="row small" style={{ justifyContent: "space-between", gap: 6 }}>
             <span className="muted">App tính {vnd(autoTotal)}, đã điều chỉnh thành {vnd(inv.amount)}.</span>
             <button type="button" className="btn ghost sm" disabled={busy} onClick={resetAuto}>Về số app tính</button>
+          </div>
+        ) : null}
+        {inv.status === "chua_thu" ? (
+          <div className="row small" style={{ justifyContent: "space-between", gap: 8 }}>
+            {inv.finalized_at
+              ? <span className="muted">Đã chốt số tiền, khách thấy số này.</span>
+              : <span className="muted">Tạm tính: khách thấy chữ "Tạm tính" đến khi sale chốt.</span>}
+            {!inv.finalized_at && !collect ? <button type="button" className="btn secondary sm" disabled={busy} onClick={() => void finalize()}>Chốt và gửi khách</button> : null}
           </div>
         ) : null}
         {inv.status === "chua_thu" ? (

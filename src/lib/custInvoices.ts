@@ -6,6 +6,8 @@ export type CustInvoice = {
   pay_code: string; paid_via: string | null; txn_ref: string | null; collected_at: string | null; room_code: string;
   /** Các khoản (SQL 138: dòng điều chỉnh chỉ có tên lý do, không có ghi chú nội bộ) */
   lines: { k?: string; label: string; detail?: string | null; amount: number }[] | null;
+  /** Sale đã chốt số tiền (SQL 139); chưa chốt thì là số tạm tính */
+  finalized: boolean;
 };
 export async function loadCustInvoices(customerId?: string | null): Promise<CustInvoice[]> {
   const { data } = await supabase.rpc("customer_invoices", { p_customer: customerId ?? null });
