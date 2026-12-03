@@ -97,7 +97,7 @@ export default function CheckoutWizard({ buildingId, roomId, contractId, roomCod
     const out = d.unpaid.map((u) => newLine("hoa_don", `Hoá đơn tháng ${mmyyyy(u.period)}`, fmt(Number(u.amount)), u.id));
     const e = end ?? d.checkout?.elec_end ?? null;
     if (d.rent_mode === "thang" && e != null && d.elec_from != null && d.elec_price && e > d.elec_from) {
-      const used = Number(e) - Number(d.elec_from);
+      const used = Math.floor(Number(e)) - Math.floor(Number(d.elec_from));   // bỏ số lẻ (SQL 138)
       out.push(newLine("dien", `Tiền điện ${kwh(Number(d.elec_from))} → ${kwh(Number(e))} (${kwh(used)} kWh × ${fmt(Number(d.elec_price))})`, fmt(Math.round(used * Number(d.elec_price)))));
     }
     return out;

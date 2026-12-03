@@ -118,6 +118,15 @@ export function MyPayments() {
                       ? `Đã thanh toán${i.paid_via && i.paid_via !== "thu_cong" ? ` · ${paidViaLabel(i.paid_via).replace(" (tự động)", "").toLowerCase()}` : ""}${i.txn_ref ? ` · mã GD ${i.txn_ref}` : ""}`
                       : `Chưa thanh toán · hạn ${dmy(i.due_date)}${i.due_date < todayVN() ? " · quá hạn" : ""} · bấm để xem QR`}
                   </div>
+                  {i.status === "chua_thu" && i.lines?.length ? (
+                    <div className="small stack" style={{ gap: 2, marginTop: 6 }}>
+                      {i.lines.map((l, k) => (
+                        <div key={k} className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8 }}>
+                          <span className="muted">{l.label}{l.detail ? ` · ${l.detail}` : ""}</span><span className="num">{vnd(Number(l.amount))}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
                 <b className="num">{vnd(i.amount)}</b>
               </a>

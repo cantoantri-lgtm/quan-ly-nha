@@ -4,6 +4,8 @@ import { supabase } from "./supabase";
 export type CustInvoice = {
   id: string; period: string; amount: number; due_date: string; status: "chua_thu" | "da_thu";
   pay_code: string; paid_via: string | null; txn_ref: string | null; collected_at: string | null; room_code: string;
+  /** Các khoản (SQL 138: dòng điều chỉnh chỉ có tên lý do, không có ghi chú nội bộ) */
+  lines: { k?: string; label: string; detail?: string | null; amount: number }[] | null;
 };
 export async function loadCustInvoices(customerId?: string | null): Promise<CustInvoice[]> {
   const { data } = await supabase.rpc("customer_invoices", { p_customer: customerId ?? null });

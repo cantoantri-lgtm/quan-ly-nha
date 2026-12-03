@@ -147,6 +147,10 @@ export default function Invoices({ buildingId, embedded, range }: { buildingId?:
 
 const fmtAmt = (n: number) => new Intl.NumberFormat("vi-VN").format(Math.round(n));
 
+type AdjCat = "so_dien" | "vao_giua_thang" | "tra_phong" | "thoa_thuan" | "tien_du" | "bo_sung_phi" | "khac";
+const ADJ_CATS: [AdjCat, string][] = [["so_dien", "Số điện"], ["vao_giua_thang", "Khách vào giữa tháng"], ["tra_phong", "Khách trả phòng"],
+  ["thoa_thuan", "Giá thoả thuận"], ["tien_du", "Trừ tiền dư tháng trước"], ["bo_sung_phi", "Bổ sung phí"], ["khac", "Khác"]];
+
 function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice; bank: PaySettings | null; canUndo: boolean; onClose: () => void; onChanged: () => void }) {
   const { toast, isLeadUp } = useSession();
   // Hình thức thu khi ghi nhận tay (SQL 137): tiền mặt chỉ lead sale trở lên
@@ -159,24 +163,27 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
   const [collect, setCollect] = useState(false);
   const [amtStr, setAmtStr] = useState(() => fmtAmt(inv.amount));
   const [reason, setReason] = useState("");
+  // Nhóm lý do điều chỉnh (SQL 138): để thống kê; khách chỉ thấy tên nhóm, không thấy ghi chú
+  const [cat, setCat] = useState<AdjCat | "">("");
   const autoTotal = (inv.lines ?? []).filter((l) => l.k !== "dieu_chinh").reduce((t, l) => t + Number(l.amount), 0);
   const hasAdj = (inv.lines ?? []).some((l) => l.k === "dieu_chinh");
   const amt = parseMoney(amtStr);
   const changed = amt != null && Math.round(amt) !== Math.round(inv.amount);
-  useEffect(() => { setAmtStr(fmtAmt(inv.amount)); setReason(""); }, [inv.amount]);
+  useEffect(() => { setAmtStr(fmtAmt(inv.amount)); setReason(""); setCat(""); }, [inv.amount]);
+  const needWhy = () => (changed && !cat ? "Chọn lý do điều chỉnh." : null);
 
-  async function adjust(total: number, why: string): Promise<boolean> {
-    const { error } = await supabase.rpc("invoice_adjust", { p_invoice: inv.id, p_total: total, p_reason: why });
+  async function adjust(total: number, why: string, notify = true): Promise<boolean> {
+    const { error } = await supabase.rpc("invoice_adjust", { p_invoice: inv.id, p_total: total, p_reason: why, p_cat: cat || null, p_notify: notify });
     if (error) { toast(friendlyError(error)); return false; }
     return true;
   }
   async function updateQR() {
     if (amt == null || amt < 0) { toast("Nhập số tiền thu."); return; }
-    if (changed && reason.trim().length < 5) { toast("Ghi lý do điều chỉnh (ít nhất 5 ký tự)."); return; }
+    const w = needWhy(); if (w) { toast(w); return; }
     setBusy(true);
     const ok = await adjust(amt, reason.trim());
     setBusy(false);
-    if (ok) { toast("Đã cập nhật số tiền, mã QR và nội dung chuyển khoản."); setCollect(false); onChanged(); }
+    if (ok) { toast("Đã chốt số tiền. Khách thấy số mới và mã QR trong app, kèm thông báo."); setCollect(false); onChanged(); }
   }
   async function resetAuto() {
     setBusy(true);
@@ -186,10 +193,10 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
   }
   async function collectCash() {
     if (amt == null || amt <= 0) { toast("Nhập số tiền thu."); return; }
-    if (changed && reason.trim().length < 5) { toast("Ghi lý do điều chỉnh (ít nhất 5 ký tự)."); return; }
+    const w = needWhy(); if (w) { toast(w); return; }
     if (!window.confirm(`Xác nhận đã nhận ${vnd(amt)} ${viaText} phòng ${room(inv)}?`)) return;
     setBusy(true);
-    if (changed && !(await adjust(amt, reason.trim()))) { setBusy(false); return; }
+    if (changed && !(await adjust(amt, reason.trim(), false))) { setBusy(false); return; }
     const { error } = await supabase.from("invoices").update({ status: "da_thu", paid_via: via }).eq("id", inv.id);
     setBusy(false);
     if (error) { toast(friendlyError(error)); return; }
@@ -255,18 +262,22 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
                 <input className="input num" inputMode="decimal" value={amtStr} onChange={(e) => setAmtStr(e.target.value)} autoFocus />
                 <small className="muted">{inv.lines?.length ? `App tính ${vnd(autoTotal)}${hasAdj ? `, hoá đơn đang là ${vnd(inv.amount)}` : ""}. ` : ""}Sửa nếu app tính sai.</small></label>
               {changed ? (
-                <label className="field"><span>Lý do điều chỉnh *</span>
-                  <input className="input" maxLength={110} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="VD: Đồng hồ điện chạy sai, giảm theo thoả thuận" />
-                  <small className="muted">{amt != null ? `${amt > inv.amount ? "Tăng" : "Giảm"} ${vnd(Math.abs(amt - inv.amount))}. Kế toán và Quản lý nhận thông báo.` : ""}</small></label>
+                <>
+                  <label className="field"><span>Lý do điều chỉnh *</span>
+                    <Combo id="inv-cat" value={cat} options={ADJ_CATS} onChange={setCat} placeholder="Chọn lý do" label="Lý do điều chỉnh" />
+                    <small className="muted">{amt != null ? `${amt > inv.amount ? "Tăng" : "Giảm"} ${vnd(Math.abs(amt - inv.amount))}. Khách chỉ thấy tên lý do. Kế toán và Quản lý nhận thông báo.` : ""}</small></label>
+                  <label className="field"><span>Ghi chú nội bộ</span>
+                    <input className="input" maxLength={110} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="VD: số đầu kỳ đúng 12340, khách vào 16/11" /></label>
+                </>
               ) : null}
               {changed && bank ? (
-                <button className="btn secondary block" disabled={busy} onClick={updateQR}>Cập nhật mã QR chuyển khoản theo {amt != null ? vnd(amt) : ""}</button>
+                <button className="btn secondary block" disabled={busy} onClick={updateQR}>Chốt {amt != null ? vnd(amt) : ""} và gửi khách chuyển khoản</button>
               ) : null}
               <label className="field"><span>Hình thức thu</span>
                 <Combo id="inv-via" value={via} options={VIA} onChange={setVia} label="Hình thức thu" />
                 {!isLeadUp ? <small className="muted">Thu tiền mặt do lead sale trở lên ghi nhận.</small> : null}</label>
               <button className="btn block" disabled={busy || amt == null || amt <= 0} onClick={collectCash}>{busy ? "Đang lưu…" : `Xác nhận đã thu ${viaText}${amt != null ? ` ${vnd(amt)}` : ""}`}</button>
-              <button type="button" className="btn ghost sm" onClick={() => { setCollect(false); setAmtStr(fmtAmt(inv.amount)); setReason(""); }}>Huỷ</button>
+              <button type="button" className="btn ghost sm" onClick={() => { setCollect(false); setAmtStr(fmtAmt(inv.amount)); setReason(""); setCat(""); }}>Huỷ</button>
             </div>
           ) : (
             <button className="btn block" disabled={busy} onClick={() => setCollect(true)}>Ghi nhận đã thu / điều chỉnh số tiền</button>
