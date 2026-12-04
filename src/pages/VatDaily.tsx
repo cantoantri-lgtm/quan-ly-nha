@@ -68,7 +68,7 @@ export default function VatDaily() {
         const day0 = new Date(Date.UTC(yy, mm - 1, dd));
         const base = [i + 1, day0, r.tenant_name, r.id_number ?? "", r.id_address ?? "", r.phone ?? "", paidViaShort(r.paid_via)];
         if (r.lines?.length) {
-          // Hoá đơn nhiều dòng: mỗi khoản một dòng hàng, thuế suất riêng (phòng 10%, điện 8%, nước 8%, dịch vụ 8%)
+          // Hoá đơn nhiều dòng: mỗi khoản một dòng hàng, thuế suất riêng (phòng 10%; điện, nước, dịch vụ, gửi xe 8%)
           r.lines.forEach((l) => ws.addRow([...base, l.detail ? `${l.label} (${l.detail})` : l.label, UNIT[l.k] ?? "Lần", 1,
             Number(l.pre), Number(l.pre), `${l.rate}%`, Number(l.vat), Number(l.amount)]));
           return;
