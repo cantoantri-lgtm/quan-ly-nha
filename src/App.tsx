@@ -38,6 +38,7 @@ import RequestList from "./pages/RequestList";
 import Org from "./pages/Org";
 import Tenants, { TenantDetail } from "./pages/Tenants";
 import Contracts from "./pages/Contracts";
+import Attendance from "./pages/Attendance";
 import Invoices from "./pages/Invoices";
 import PayPage from "./pages/PayPage";
 import Roster from "./pages/Roster";
@@ -167,6 +168,7 @@ export default function App() {
         <Route index element={<Home />} />
         <Route path="phong-trong" element={<VacantRooms />} />
         <Route path="viec" element={<Tasks />} />
+        <Route path="cham-cong" element={<Attendance />} />
         <Route element={<AssignerOnly />}>
           <Route path="viec/moi" element={<TaskForm />} />
           <Route path="viec/giong-noi" element={<VoiceTask />} />
