@@ -1,7 +1,8 @@
 /**
  * Điền file mẫu "danh sách hóa đơn để nhập vào phần mềm" (public/mau-hoa-don-gtgt.xlsx).
  * Giữ nguyên 11 dòng đầu của file mẫu (hướng dẫn + tiêu đề cột), dữ liệu bắt đầu từ dòng 12.
- * Mỗi khoản thu = 1 hoá đơn; mỗi khoản trong hoá đơn = 1 dòng hàng, cùng "Số thứ tự hóa đơn".
+ * Mỗi khoản thu = 1 hoá đơn, các dòng hàng cùng "Số thứ tự hóa đơn".
+ * Điện, nước, dịch vụ (cùng 8%) gom thành 1 dòng "Phí điện, nước, dịch vụ Tháng MM/YYYY" theo kỳ thu tiền.
  * Thông tin người mua chỉ ghi ở dòng đầu của hoá đơn (như dòng ví dụ của file mẫu).
  */
 import { saveWorkbook } from "./xlsx";
@@ -21,6 +22,10 @@ export type VatRow = {
 const COL = { stt: 1, ngay: 2, diaChi: 5, nguoiMua: 7, sdt: 10, cccd: 11, hoChieu: 12, httt: 15, thueSuat: 20, tenHang: 22, dvt: 24, soLuong: 25, donGia: 26, thanhTien: 29, loai: 30 };
 const CK_THUONG_MAI = 2; // cột "Loại": 1 hàng hoá dịch vụ, 2 chiết khấu thương mại, 3 ghi chú, 4 hàng hoá đặc trưng
 const ROOM_RATE = 10;
+/** Các khoản gom chung một dòng trên hoá đơn (cùng thuế suất 8%) */
+const GOM: Record<string, string> = { dien: "điện", nuoc: "nước", dich_vu: "dịch vụ" };
+const GOM_ORDER = ["dien", "nuoc", "dich_vu"];
+const GOM_RATE = 8;
 
 function ddmmyyyy(iso: string) { const [y, m, d] = iso.slice(0, 10).split("-"); return `${d}/${m}/${y}`; }
 function mmyyyy(iso: string | null) { if (!iso) return ""; const [y, m] = iso.slice(0, 10).split("-"); return `${m}/${y}`; }
@@ -37,18 +42,26 @@ type Item = { name: string; rate: number | string; pre: number; loai?: number };
 export function invoiceItems(r: VatRow, legacyRate: string, inclusive: boolean): Item[] {
   if (r.lines?.length) {
     const out: Item[] = [];
+    const gom = r.lines.filter((l) => GOM[l.k] && Number(l.rate) === GOM_RATE);
+    const room = r.lines.filter((l) => l.k === "phong");
+    for (const l of room) out.push({ name: roomLineName(r), rate: Number(l.rate), pre: Number(l.pre) });
+    if (gom.length) {
+      const names = GOM_ORDER.filter((k) => gom.some((l) => l.k === k)).map((k) => GOM[k]);
+      out.push({ name: `Phí ${names.join(", ")} Tháng ${mmyyyy(r.period)}`, rate: GOM_RATE, pre: gom.reduce((n, l) => n + Number(l.pre), 0) });
+    }
     for (const l of r.lines) {
+      if (gom.includes(l) || l.k === "phong") continue;
       const amount = Number(l.amount);
       if (l.k === "dieu_chinh") {
         // Điều chỉnh của sale: giảm = chiết khấu thương mại, tăng = khoản thu thêm; tính theo thuế suất tiền phòng
         if (!amount) continue;
         const pre = Math.round(Math.abs(amount) / (1 + ROOM_RATE / 100));
         out.push(amount < 0
-          ? { name: `Chiết khấu thương mại tháng ${mmyyyy(r.period)}`, rate: ROOM_RATE, pre, loai: CK_THUONG_MAI }
-          : { name: `Phụ thu khác tháng ${mmyyyy(r.period)}`, rate: ROOM_RATE, pre });
+          ? { name: `Chiết khấu thương mại Tháng ${mmyyyy(r.period)}`, rate: ROOM_RATE, pre, loai: CK_THUONG_MAI }
+          : { name: `Phụ thu khác Tháng ${mmyyyy(r.period)}`, rate: ROOM_RATE, pre });
         continue;
       }
-      const name = l.k === "phong" ? roomLineName(r) : l.label.replace(/ tháng (\d{2}\/\d{4})/, " Tháng $1");
+      const name = l.label.replace(/ tháng (\d{2}\/\d{4})/, " Tháng $1");
       out.push({ name, rate: Number(l.rate), pre: Number(l.pre) });
     }
     return out;
