@@ -5,6 +5,7 @@ import { ddmmyyyy, todayVN } from "../lib/dates";
 import { paidViaLabel, paidViaShort, vnd } from "../lib/money";
 import { Empty, TopBar } from "../components/ui";
 import { InvoiceLines, type InvLine } from "./Invoices";
+import { downloadVatTemplate } from "../lib/vatTemplate";
 import "../table.css";
 
 type Row = {
@@ -12,6 +13,7 @@ type Row = {
   id_number: string | null; id_address: string | null; amount: number; content: string; paid_via: string | null;
   collected_by_name: string | null; contract_code: string | null;
   lines: InvLine[] | null; vat_amount: number | null; txn_ref: string | null;
+  period: string | null; building_address: string | null; id_type: string | null;
 };
 
 /** Danh sách khoản thu tiền thuê trong ngày để xuất hoá đơn GTGT (chỉ Quản lý / Kế toán) */
@@ -66,7 +68,7 @@ export default function VatDaily() {
         const day0 = new Date(Date.UTC(yy, mm - 1, dd));
         const base = [i + 1, day0, r.tenant_name, r.id_number ?? "", r.id_address ?? "", r.phone ?? "", paidViaShort(r.paid_via)];
         if (r.lines?.length) {
-          // Hoá đơn nhiều dòng: mỗi khoản một dòng hàng, thuế suất riêng (phòng 10%, điện 8%, nước 5%, dịch vụ 10%)
+          // Hoá đơn nhiều dòng: mỗi khoản một dòng hàng, thuế suất riêng (phòng 10%, điện 8%, nước 8%, dịch vụ 8%)
           r.lines.forEach((l) => ws.addRow([...base, l.detail ? `${l.label} (${l.detail})` : l.label, UNIT[l.k] ?? "Lần", 1,
             Number(l.pre), Number(l.pre), `${l.rate}%`, Number(l.vat), Number(l.amount)]));
           return;
@@ -82,6 +84,15 @@ export default function VatDaily() {
       ws.views = [{ state: "frozen", ySplit: 1 }];
       await save(wb, `misa-meinvoice-${day}.xlsx`);
     } catch { toast("Không tạo được file Excel. Thử lại sau."); }
+    setBusy(false);
+  }
+
+  /** File mẫu danh sách hoá đơn để nhập vào phần mềm (giữ nguyên tiêu đề của file mẫu) */
+  async function downloadTemplate() {
+    if (!rows?.length) return;
+    setBusy(true);
+    try { await downloadVatTemplate(rows, rate, inclusive, `danh-sach-hoa-don-${day}.xlsx`); }
+    catch { toast("Không tạo được file Excel. Thử lại sau."); }
     setBusy(false);
   }
 
@@ -127,7 +138,8 @@ export default function VatDaily() {
             <label className="field" style={{ flex: "1 1 160px", flexDirection: "row", alignItems: "center", gap: 8 }}>
               <input type="checkbox" checked={inclusive} onChange={(e) => setInclusive(e.target.checked)} /><span>Số tiền thu đã gồm VAT</span></label>
           </div>
-          <button className="btn" disabled={!rows?.length || busy} onClick={downloadMisa}>{busy ? "Đang tạo file…" : "Tải file nhập MISA meInvoice"}</button>
+          <button className="btn" disabled={!rows?.length || busy} onClick={downloadTemplate}>{busy ? "Đang tạo file…" : "Tải file mẫu xuất hoá đơn"}</button>
+          <button className="btn secondary" disabled={!rows?.length || busy} onClick={downloadMisa}>Tải file nhập MISA meInvoice</button>
           <button className="btn secondary" disabled={!rows?.length || busy} onClick={download}>Tải Excel đầy đủ thông tin</button>
         </div>
         {err ? <div className="error-box" role="alert">{err}</div> : null}
