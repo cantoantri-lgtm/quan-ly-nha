@@ -20,7 +20,8 @@ type Invoice = {
   contracts: { rooms: { code: string } | null; tenants: { full_name: string; phone: string | null } | null } | null;
 };
 /** Một dòng hoá đơn: amount = giá đã gồm thuế; pre = tiền trước thuế; vat = tiền thuế; rate = % GTGT */
-export type InvLine = { k: string; label: string; detail: string | null; amount: number; rate: number; pre: number; vat: number; by?: string; at?: string };
+export type InvLine = { k: string; label: string; detail: string | null; amount: number; rate: number; pre: number; vat: number; by?: string; at?: string;
+  /** Sửa tay (SQL 147), chỉ nội bộ: số app tính, lý do */ edited?: boolean; auto?: number; note?: string };
 const room = (i: Invoice) => i.contracts?.rooms?.code ?? "?";
 const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
 const monthLabel = (k: string) => `Tháng ${Number(k.slice(5, 7))}/${k.slice(0, 4)}`;
@@ -162,6 +163,8 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
   const [confirm, setConfirm] = useState(false);
   // Form thu tiền: sửa số tiền phải thu khi app tính sai (SQL 100 invoice_adjust)
   const [collect, setCollect] = useState(false);
+  // Sửa số tiền từng khoản khi app tính sai (SQL 147): bắt buộc lý do, chỉ nội bộ xem
+  const [editing, setEditing] = useState(false);
   const [amtStr, setAmtStr] = useState(() => fmtAmt(inv.amount));
   const [reason, setReason] = useState("");
   // Nhóm lý do điều chỉnh (SQL 138): để thống kê; khách chỉ thấy tên nhóm, không thấy ghi chú
@@ -257,6 +260,11 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
           ) : <div className="error-box">{NO_BANK_MSG}</div>
         ) : null}
 
+        {inv.status === "chua_thu" && inv.lines?.some((l) => l.k !== "dieu_chinh") ? (
+          editing
+            ? <EditLines inv={inv} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); onChanged(); }} />
+            : <button type="button" className="btn ghost sm" style={{ alignSelf: "flex-start" }} disabled={busy} onClick={() => setEditing(true)}>Sửa chi tiết từng khoản</button>
+        ) : null}
         {inv.status === "chua_thu" && hasAdj ? (
           <div className="row small" style={{ justifyContent: "space-between", gap: 6 }}>
             <span className="muted">App tính {vnd(autoTotal)}, đã điều chỉnh thành {vnd(inv.amount)}.</span>
@@ -313,6 +321,57 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
   );
 }
 
+/** Sửa số tiền, diễn giải từng khoản (SQL 147 invoice_edit_lines). Lý do bắt buộc, chỉ nhân viên xem; khách thấy số mới. */
+function EditLines({ inv, onCancel, onSaved }: { inv: Invoice; onCancel: () => void; onSaved: () => void }) {
+  const { toast } = useSession();
+  const base = (inv.lines ?? []).filter((l) => l.k !== "dieu_chinh");
+  const [rows, setRows] = useState(() => base.map((l) => ({ amt: fmtAmt(Number(l.amount)), detail: l.detail ?? "" })));
+  const [why, setWhy] = useState("");
+  const [busy, setBusy] = useState(false);
+  const items = base.flatMap((l, i) => {
+    const a = parseMoney(rows[i].amt);
+    const d = rows[i].detail.trim();
+    if (a == null) return [];
+    if (Math.round(a) === Math.round(Number(l.amount)) && d === (l.detail ?? "").trim()) return [];
+    return [{ k: l.k, label: l.label, amount: Math.round(a), detail: d }];
+  });
+  const bad = base.some((_, i) => { const a = parseMoney(rows[i].amt); return a == null || a < 0; });
+  const newTotal = base.reduce((t, _, i) => t + (parseMoney(rows[i].amt) ?? 0), 0)
+    + (inv.lines ?? []).filter((l) => l.k === "dieu_chinh").reduce((t, l) => t + Number(l.amount), 0);
+  async function save() {
+    if (bad) { toast("Số tiền không hợp lệ."); return; }
+    if (!items.length) { toast("Chưa sửa khoản nào."); return; }
+    if (why.trim().length < 5) { toast("Ghi lý do điều chỉnh (ít nhất 5 ký tự)."); return; }
+    setBusy(true);
+    const { error } = await supabase.rpc("invoice_edit_lines", { p_invoice: inv.id, p_items: items, p_reason: why.trim(), p_notify: !!inv.finalized_at });
+    setBusy(false);
+    if (error) { toast(friendlyError(error)); return; }
+    toast("Đã sửa hoá đơn. Kế toán, Quản lý nhận thông báo."); onSaved();
+  }
+  return (
+    <div className="card stack" style={{ padding: 12, gap: 10, background: "var(--surface-2)" }}>
+      <b>Sửa chi tiết hoá đơn phòng {room(inv)}</b>
+      {base.map((l, i) => (
+        <div key={`${l.k}-${i}`} className="stack" style={{ gap: 4 }}>
+          <label className="field"><span>{l.label}{l.edited ? ` · app tính ${vnd(Number(l.auto ?? 0))}` : ""}</span>
+            <input className="input num" inputMode="decimal" value={rows[i].amt}
+              onChange={(e) => setRows((r) => r.map((x, j) => (j === i ? { ...x, amt: e.target.value } : x)))} /></label>
+          <input className="input small" aria-label={`Diễn giải ${l.label}`} placeholder="Diễn giải (khách thấy), vd. 302 kWh × 4.000" value={rows[i].detail}
+            onChange={(e) => setRows((r) => r.map((x, j) => (j === i ? { ...x, detail: e.target.value } : x)))} />
+        </div>
+      ))}
+      <label className="field"><span>Lý do điều chỉnh * (chỉ nội bộ xem)</span>
+        <textarea className="input" rows={2} maxLength={200} value={why} onChange={(e) => setWhy(e.target.value)}
+          placeholder="VD: đồng hồ điện ghi nhầm, số cuối đúng 578" />
+        <small className="muted">Khách chỉ thấy số tiền và diễn giải mới. Tổng mới {vnd(newTotal)}{Math.round(newTotal) !== Math.round(inv.amount) ? ` (đang ${vnd(inv.amount)})` : ""}. Nhập lại đúng số app tính để bỏ phần sửa.</small></label>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn" disabled={busy || bad || !items.length || why.trim().length < 5} onClick={() => void save()}>{busy ? "Đang lưu…" : "Lưu chỉnh sửa"}</button>
+        <button type="button" className="btn ghost" onClick={onCancel}>Huỷ</button>
+      </div>
+    </div>
+  );
+}
+
 /** Bảng các dòng hoá đơn: giá đã gồm thuế, tách tiền trước thuế và thuế GTGT theo từng dòng */
 export function InvoiceLines({ lines }: { lines: InvLine[] }) {
   const pre = lines.reduce((t, l) => t + Number(l.pre), 0), vat = lines.reduce((t, l) => t + Number(l.vat), 0), all = lines.reduce((t, l) => t + Number(l.amount), 0);
@@ -323,7 +382,8 @@ export function InvoiceLines({ lines }: { lines: InvLine[] }) {
         <tbody>
           {lines.map((l, i) => (
             <tr key={i}>
-              <td>{l.label}{l.detail ? <div className="t2">{l.detail}</div> : null}{l.k === "dieu_chinh" && (l.by || l.at) ? <div className="t2">{[l.by, l.at].filter(Boolean).join(" · ")}</div> : null}</td>
+              <td>{l.label}{l.detail ? <div className="t2">{l.detail}</div> : null}{l.k === "dieu_chinh" && (l.by || l.at) ? <div className="t2">{[l.by, l.at].filter(Boolean).join(" · ")}</div> : null}
+                {l.edited ? <div className="t2 inv-edited">Đã sửa, app tính {vnd(Number(l.auto ?? 0))} · {[l.note, l.by, l.at].filter(Boolean).join(" · ")} (nội bộ)</div> : null}</td>
               <td className="r num">{vnd(l.pre)}</td>
               <td className="r num">{l.k === "dieu_chinh" ? "—" : <>{vnd(l.vat)}<div className="t2">{l.rate}%</div></>}</td>
               <td className="r num"><b>{vnd(l.amount)}</b></td>
