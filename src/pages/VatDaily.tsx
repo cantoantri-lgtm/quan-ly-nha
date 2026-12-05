@@ -4,7 +4,7 @@ import { useSession } from "../lib/session";
 import { ddmmyyyy, todayVN } from "../lib/dates";
 import { paidViaLabel, vnd } from "../lib/money";
 import { saveWorkbook } from "../lib/xlsx";
-import { downloadVatTemplate } from "../lib/vatTemplate";
+import { downloadVatTemplate, invoiceItems, VAT_GROUP_NAME } from "../lib/vatTemplate";
 import { Combo, Empty, TopBar } from "../components/ui";
 import { InvoiceLines, type InvLine } from "./Invoices";
 import "../table.css";
@@ -78,15 +78,20 @@ export default function VatDaily() {
         { header: "STT", width: 6 }, { header: "Ngày thu", width: 12 }, { header: "Họ tên khách", width: 26 },
         { header: "Số CCCD / Hộ chiếu", width: 18, style: { numFmt: "@" } }, { header: "Địa chỉ trên CCCD / hộ chiếu", width: 44 },
         { header: "Số điện thoại", width: 15, style: { numFmt: "@" } }, { header: "Toà", width: 10 }, { header: "Phòng", width: 9 },
-        { header: "Sale phụ trách", width: 20 }, { header: "Nội dung", width: 40 }, { header: "Số tiền (VNĐ)", width: 16, style: { numFmt: "#,##0" } },
+        { header: "Sale phụ trách", width: 20 },
+        { header: VAT_GROUP_NAME.phong, width: 15, style: { numFmt: "#,##0" } }, { header: VAT_GROUP_NAME.dien_nuoc, width: 15, style: { numFmt: "#,##0" } },
+        { header: VAT_GROUP_NAME.dich_vu, width: 17, style: { numFmt: "#,##0" } }, { header: "Số tiền (VNĐ)", width: 16, style: { numFmt: "#,##0" } },
         { header: "Hình thức", width: 14 }, { header: "Mã giao dịch", width: 20, style: { numFmt: "@" } }, { header: "Người ghi nhận", width: 20 },
       ];
-      rows.forEach((r, i) => ws.addRow([
+      // Số tiền đã gồm thuế theo 3 nhóm, khớp các dòng trong file MISA
+      const g = (r: Row, k: "phong" | "dien_nuoc" | "dich_vu") => invoiceItems(r).filter((it) => it.group === k || (k === "dich_vu" && it.group === "khac")).reduce((n, it) => n + it.gross, 0);
+      const sums = { phong: 0, dien_nuoc: 0, dich_vu: 0 };
+      rows.forEach((r, i) => { const a = g(r, "phong"), b = g(r, "dien_nuoc"), c = g(r, "dich_vu"); sums.phong += a; sums.dien_nuoc += b; sums.dich_vu += c; ws.addRow([
         i + 1, ddmmyyyy(r.collected_at), r.tenant_name, r.id_number ?? "", r.id_address ?? "", r.phone ?? "", r.building_code, r.room_code,
-        r.sale_name ?? "", r.content, Number(r.amount),
+        r.sale_name ?? "", a || null, b || null, c || null, Number(r.amount),
         r.paid_via === "chuyen_khoan" ? "Chuyển khoản" : `Nhân viên ghi nhận · ${paidViaLabel(r.paid_via).toLowerCase()}`, r.txn_ref ?? "", r.collected_by_name ?? "",
-      ]));
-      const t = ws.addRow(["", "", "TỔNG", "", "", "", "", "", "", "", total]); t.font = { bold: true };
+      ]); });
+      const t = ws.addRow(["", "", "TỔNG", "", "", "", "", "", "", sums.phong, sums.dien_nuoc, sums.dich_vu, total]); t.font = { bold: true };
       ws.getRow(1).font = { bold: true };
       ws.views = [{ state: "frozen", ySplit: 1 }];
       await saveWorkbook(wb, `hoa-don-gtgt-${tag}.xlsx`);

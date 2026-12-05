@@ -2,7 +2,7 @@
  * Điền file mẫu "danh sách hóa đơn để nhập vào phần mềm" (public/mau-hoa-don-gtgt.xlsx).
  * Giữ nguyên 11 dòng đầu của file mẫu (hướng dẫn + tiêu đề cột), dữ liệu bắt đầu từ dòng 12.
  * Mỗi khoản thu = 1 hoá đơn, các dòng hàng cùng "Số thứ tự hóa đơn".
- * Điện, nước, dịch vụ (cùng 8%) gom thành 1 dòng "Phí điện, nước, dịch vụ Tháng MM/YYYY" theo kỳ thu tiền.
+ * Nội dung hoá đơn 3 dòng: Tiền thuê trọ (10%), Tiền điện, nước (8%), Tiền dịch vụ khác (dịch vụ, xe, khác, 8%).
  * Đủ 38 cột A..AL, tên cột giữ nguyên file mẫu.
  * Thông tin người mua chỉ ghi ở dòng đầu của hoá đơn (như dòng ví dụ của file mẫu).
  */
@@ -23,61 +23,67 @@ export type VatRow = {
 /** Vị trí cột trong file mẫu (1 = A) */
 const COL = { stt: 1, ngay: 2, diaChi: 5, nguoiMua: 7, sdt: 10, cccd: 11, hoChieu: 12, httt: 15, thueSuat: 20, tenHang: 22, dvt: 24, soLuong: 25, donGia: 26, thanhTien: 29, loai: 30 };
 const ROOM_RATE = 10;
-/** Các khoản gom chung một dòng trên hoá đơn (cùng thuế suất 8%) */
-const GOM: Record<string, string> = { dien: "điện", nuoc: "nước", dich_vu: "dịch vụ" };
-const GOM_ORDER = ["dien", "nuoc", "dich_vu"];
-const GOM_RATE = 8;
 
 function ddmmyyyy(iso: string) { const [y, m, d] = iso.slice(0, 10).split("-"); return `${d}/${m}/${y}`; }
 function mmyyyy(iso: string | null) { if (!iso) return ""; const [y, m] = iso.slice(0, 10).split("-"); return `${m}/${y}`; }
 
-/** "Dịch vụ cho thuê phòng 201 tại địa chỉ: 165/73 Nguyễn Thái Bình, Phường Bến Thành Tháng 11/2026" */
-export function roomLineName(r: Pick<VatRow, "room_code" | "building_address" | "period">) {
-  const addr = r.building_address?.trim();
-  return `Dịch vụ cho thuê phòng ${r.room_code}${addr ? ` tại địa chỉ: ${addr}` : ""} Tháng ${mmyyyy(r.period)}`.trim();
+type Item = { name: string; rate: number; pre: number; gross: number; group: "phong" | "dien_nuoc" | "dich_vu" | "khac"; loai?: number };
+
+/** Ba nhóm nội dung trên hoá đơn (anh Trí chốt 05/12/2026): tiền thuê trọ, tiền điện nước, tiền dịch vụ khác */
+export const VAT_GROUP_NAME = { phong: "Tiền thuê trọ", dien_nuoc: "Tiền điện, nước", dich_vu: "Tiền dịch vụ khác" } as const;
+const ELEC = new Set(["dien", "nuoc"]);
+const SVC_RATE = 8;
+type Grp = "phong" | "dien_nuoc" | "dich_vu";
+/**
+ * Điều chỉnh của sale vào dòng nào: theo nhóm lý do (SQL 138): Số điện → điện nước; Bổ sung phí → dịch vụ khác; còn lại → tiền thuê.
+ * Điều chỉnh cũ chưa có nhóm lý do: đoán theo chữ sale ghi (phòng, hợp đồng → tiền thuê; điện, nước, số liệu → điện nước; xe, phí → dịch vụ khác).
+ */
+function adjTarget(cat: string | undefined, amount: number, label: string): Grp {
+  if (cat) return cat === "so_dien" ? "dien_nuoc" : cat === "bo_sung_phi" || (amount > 0 && cat === "khac") ? "dich_vu" : "phong";
+  const t = label.toLowerCase();
+  if (/trả phòng|vào từ|hỗ trợ|tiền phòng|hđ|hợp đồng|giảm giá|thoả thuận|thỏa thuận/.test(t)) return "phong";
+  if (/điện|nước|kwh|số liệu/.test(t)) return "dien_nuoc";
+  if (/xe|dịch vụ|phí/.test(t)) return "dich_vu";
+  return amount > 0 ? "dich_vu" : "phong";
 }
-
-type Item = { name: string; rate: number; pre: number; loai?: number };
-
-/** Các dòng hàng của một hoá đơn (giá chưa thuế, thuế suất %) */
-/** Điều chỉnh về điện, phí bổ sung (hoặc tăng không rõ lý do) tính vào dòng điện, nước, dịch vụ; còn lại tính vào tiền phòng */
-const ADJ_TO_FEES = new Set(["so_dien", "bo_sung_phi"]);
-const toFees = (cat: string | undefined, amount: number) => (cat ? ADJ_TO_FEES.has(cat) || (amount > 0 && (cat === "khac" || cat === "tien_du")) : amount > 0);
 const preOf = (gross: number, rate: number) => Math.round(gross / (1 + rate / 100));
 
 /**
- * Các dòng hàng của một hoá đơn (đơn giá = giá chưa thuế).
- * - Tiền phòng (10%) một dòng; điện, nước, dịch vụ (8%) gộp một dòng; khoản khác (gửi xe...) giữ dòng riêng.
- * - Điều chỉnh của sale cộng/trừ thẳng vào số tiền (đã gồm thuế) của dòng phòng hoặc dòng gộp, để tổng hoá đơn bằng số khách trả.
- * - Hoá đơn cũ không có dòng chi tiết: coi là tiền phòng 10%, số tiền đã gồm thuế.
+ * Các dòng hàng của một hoá đơn (đơn giá = giá chưa thuế), tối đa 3 dòng:
+ * 1. Tiền thuê trọ (10%)  2. Tiền điện, nước (8%)  3. Tiền dịch vụ khác: phí dịch vụ, gửi xe, khoản khác (8%).
+ * Khoản khác có thuế suất khác 8% giữ dòng riêng (một hoá đơn không gộp hai thuế suất vào một dòng).
+ * Điều chỉnh của sale cộng/trừ vào số tiền (đã gồm thuế) của dòng tương ứng để tổng hoá đơn bằng số khách trả.
+ * Hoá đơn cũ không có dòng chi tiết: coi là tiền thuê 10%, số tiền đã gồm thuế.
  */
 export function invoiceItems(r: VatRow): Item[] {
-  if (!r.lines?.length) return [{ name: roomLineName(r), rate: ROOM_RATE, pre: preOf(Number(r.amount), ROOM_RATE) }];
-  let room = 0, fees = 0;
+  const m = mmyyyy(r.period);
+  const roomName = `${VAT_GROUP_NAME.phong} phòng ${r.room_code}${r.building_address?.trim() ? ` tại địa chỉ: ${r.building_address.trim()}` : ""} Tháng ${m}`;
+  if (!r.lines?.length) return [{ name: roomName, rate: ROOM_RATE, gross: Number(r.amount), pre: preOf(Number(r.amount), ROOM_RATE), group: "phong" }];
+  const sum = { phong: 0, dien_nuoc: 0, dich_vu: 0 };
   let roomRate = ROOM_RATE;
-  const kinds = new Set<string>();
   const others: Item[] = [];
-  const adj: { cat?: string; amount: number }[] = [];
+  const adj: { cat?: string; amount: number; label: string }[] = [];
   for (const l of r.lines as (VatLine & { cat?: string })[]) {
-    const amount = Number(l.amount);
-    if (l.k === "phong") { room += amount; roomRate = Number(l.rate); }
-    else if (GOM[l.k] && Number(l.rate) === GOM_RATE) { fees += amount; kinds.add(l.k); }
-    else if (l.k === "dieu_chinh") { if (amount) adj.push({ cat: l.cat, amount }); }
-    else others.push({ name: l.label.replace(/ tháng (\d{2}\/\d{4})/, " Tháng $1"), rate: Number(l.rate), pre: preOf(amount, Number(l.rate)) });
+    const amount = Number(l.amount), rate = Number(l.rate);
+    if (l.k === "phong") { sum.phong += amount; roomRate = rate; }
+    else if (l.k === "dieu_chinh") { if (amount) adj.push({ cat: l.cat, amount, label: l.label ?? "" }); }
+    else if (rate === SVC_RATE) { if (ELEC.has(l.k)) sum.dien_nuoc += amount; else sum.dich_vu += amount; }
+    else others.push({ name: l.label.replace(/ tháng (\d{2}\/\d{4})/, " Tháng $1"), rate, gross: amount, pre: preOf(amount, rate), group: "khac" });
   }
-  for (const a of adj) {
-    const useFees = kinds.size > 0 && toFees(a.cat, a.amount);
-    if (useFees) fees += a.amount; else room += a.amount;
-    // Trừ quá số tiền của dòng thì phần thiếu chuyển sang dòng kia
-    if (fees < 0) { room += fees; fees = 0; }
-    if (room < 0 && kinds.size) { fees += room; room = 0; }
+  for (const a of adj) sum[adjTarget(a.cat, a.amount, a.label)] += a.amount;
+  // Trừ quá số tiền của một dòng thì phần thiếu trừ tiếp vào các dòng còn lại
+  const ORDER: Record<Grp, Grp[]> = { dien_nuoc: ["dich_vu", "phong"], dich_vu: ["dien_nuoc", "phong"], phong: ["dich_vu", "dien_nuoc"] };
+  for (const g of ["dien_nuoc", "dich_vu", "phong"] as Grp[]) {
+    for (const o of ORDER[g]) {
+      if (sum[g] >= 0) break;
+      const take = Math.min(-sum[g], Math.max(sum[o], 0));
+      sum[o] -= take; sum[g] += take;
+    }
   }
   const out: Item[] = [];
-  if (room > 0) out.push({ name: roomLineName(r), rate: roomRate, pre: preOf(room, roomRate) });
-  if (fees > 0) {
-    const names = GOM_ORDER.filter((k) => kinds.has(k)).map((k) => GOM[k]);
-    out.push({ name: `Phí ${names.join(", ")} Tháng ${mmyyyy(r.period)}`, rate: GOM_RATE, pre: preOf(fees, GOM_RATE) });
-  }
+  if (sum.phong > 0) out.push({ name: roomName, rate: roomRate, gross: sum.phong, pre: preOf(sum.phong, roomRate), group: "phong" });
+  if (sum.dien_nuoc > 0) out.push({ name: `${VAT_GROUP_NAME.dien_nuoc} Tháng ${m}`, rate: SVC_RATE, gross: sum.dien_nuoc, pre: preOf(sum.dien_nuoc, SVC_RATE), group: "dien_nuoc" });
+  if (sum.dich_vu > 0) out.push({ name: `${VAT_GROUP_NAME.dich_vu} Tháng ${m}`, rate: SVC_RATE, gross: sum.dich_vu, pre: preOf(sum.dich_vu, SVC_RATE), group: "dich_vu" });
   return [...out, ...others];
 }
 
