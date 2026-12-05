@@ -156,6 +156,7 @@ table.dt tfoot td { padding: 10px 12px; font-weight: 700; background: var(--surf
 
 .inv-lines th, .inv-lines td { padding: 8px 10px; font-size: 13.5px; }
 .inv-lines tfoot td { font-weight: 700; border-top: 1px solid var(--line); padding: 8px 10px; }
+.inv-lines .inv-edited { color: var(--today); }
 
 /* ---------- Kiểu ERP trên PC: lưới dày, đầu bảng xanh nhạt, thanh công cụ nút lớn ---------- */
 .filterbar { background: var(--grid-head); }
