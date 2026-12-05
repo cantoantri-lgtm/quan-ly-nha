@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { friendlyError } from "../lib/supabase";
 import { mmyyyy, todayVN } from "../lib/dates";
-import { groupByBuilding, loadMonthCloseShared, mcIs, MC_LABEL, notClosedWhy, type MCKey, type MCRow } from "../lib/monthClose";
+import { contractExpired, groupByBuilding, loadMonthCloseShared, mcIs, MC_LABEL, notClosedWhy, type MCKey, type MCRow } from "../lib/monthClose";
 import { Icon } from "./ui";
 
 const HOME_KEYS: MCKey[] = ["chua_dien", "chua_chot", "chua_thu", "chua_hd", "thieu_cccd"];
@@ -12,6 +12,8 @@ export function mcLink(buildingId: string, k: MCKey, r?: MCRow): string {
   if (k === "chua_dien") return `/toa/${buildingId}?ghi-dien=1`;
   if (k === "chua_hd") return `/toa/${buildingId}/hop-dong`;
   if (k === "thieu_cccd") return r?.contract_id ? `/toa/${buildingId}/hop-dong?mo=${r.contract_id}` : `/toa/${buildingId}/hop-dong`;
+  // Hợp đồng hết hạn nên không có hoá đơn tháng này: mở hợp đồng để gia hạn hoặc trả phòng
+  if (k === "chua_chot" && r?.contract_id && !r.invoice_id && contractExpired(r)) return `/toa/${buildingId}/hop-dong?mo=${r.contract_id}`;
   return `/toa/${buildingId}/hoa-don`;
 }
 
@@ -72,13 +74,13 @@ export default function MonthCloseCard() {
                     <td data-label="Phòng">
                       <div className="mc-rooms">
                         {rs.map((r) => (
-                          <span key={r.room_id} className="mc-room" title={roomTip(r, key)}>
+                          <Link key={r.room_id} className="mc-room" title={roomTip(r, key)} to={mcLink(g.id, key, r)}>
                             <b className="num">{r.room_code}</b>{roomNote(r, key) ? <small> {roomNote(r, key)}</small> : null}
-                          </span>
+                          </Link>
                         ))}
                       </div>
                     </td>
-                    <td data-label="Thao tác"><Link className="dt-link" to={mcLink(g.id, key, rs[0])}>{ACTION[key]}</Link></td>
+                    <td data-label="Thao tác"><Link className="dt-link" to={mcLink(g.id, key, rs[0])}>{actionFor(key, rs)}</Link></td>
                   </tr>
                 );
               })}
@@ -93,6 +95,12 @@ export default function MonthCloseCard() {
 const ACTION: Record<MCKey, string> = {
   chua_dien: "Ghi số điện", chua_chot: "Mở hoá đơn", chua_thu: "Thu tiền", chua_hd: "Lập hợp đồng", thieu_cccd: "Bổ sung CCCD", da_thu: "Xem hoá đơn",
 };
+
+/** Toà chỉ còn phòng hết hạn hợp đồng: nút dẫn tới hợp đồng thay vì hoá đơn */
+function actionFor(k: MCKey, rs: MCRow[]): string {
+  if (k === "chua_chot" && rs.every((r) => !r.invoice_id && contractExpired(r))) return "Mở hợp đồng";
+  return ACTION[k];
+}
 
 function roomNote(r: MCRow, k: MCKey): string {
   if (k === "chua_chot") return notClosedWhy(r);
