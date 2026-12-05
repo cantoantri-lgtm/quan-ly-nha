@@ -40,6 +40,7 @@ export default function Notifications() {
     else if (n.entity_type === "building" && n.entity_id) nav(`/toa/${n.entity_id}`);
     else if (n.entity_type === "vat_day") nav("/hoa-don-gtgt");
     else if (n.entity_type === "viewing") nav("/lich-xem-phong");
+    else if (n.entity_type === "ota_booking") nav("/dat-phong-ota");
     else load();
   }
 
