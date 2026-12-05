@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { ddmmyyyy } from "./dates";
 
 /** Một phòng thuê tháng trong bảng chốt tháng (hàm SQL month_close). */
 export type MCRow = {
@@ -28,8 +29,14 @@ export function mcIs(r: MCRow, k: MCKey): boolean {
   }
 }
 
+/** Hợp đồng còn "hiệu lực" nhưng ngày hết hạn trước tháng tiền nhà: app không lập hoá đơn tháng này, cần gia hạn hoặc trả phòng */
+export function contractExpired(r: MCRow): boolean {
+  return !!r.contract_end && r.contract_end < r.rent_period;
+}
+
 /** Lý do chưa chốt, để hiện cạnh mã phòng */
 export function notClosedWhy(r: MCRow): string {
+  if (!r.invoice_id && contractExpired(r)) return `HĐ hết hạn ${ddmmyyyy(r.contract_end)}, cần gia hạn hoặc trả phòng`;
   if (!r.invoice_id) return "chưa có hoá đơn";
   if (!r.elec_ok) return "hoá đơn chưa có tiền điện";
   return "";
