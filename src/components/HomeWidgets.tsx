@@ -58,7 +58,7 @@ export function RentWidget() {
     const got = b.rows.reduce((t, r) => t + (r.invoice_status === "da_thu" ? Number(r.invoice_amount ?? 0) : 0), 0);
     return { id: b.id, code: b.code, due, got, n: b.count.chua_thu };
   }), [rows]);
-  const T = g.reduce((t, x) => ({ due: t.due + x.due, got: t.got + x.got }), { due: 0, got: 0 });
+  const T = g.reduce((t, x) => ({ due: t.due + x.due, got: t.got + x.got, n: t.n + x.n }), { due: 0, got: 0, n: 0 });
   const rp = rows?.[0]?.rent_period;
   return (
     <WidgetCard title="Tiền nhà tháng này" sub={`Hoá đơn tháng ${rp ? mmyyyy(rp) : ""}: đã thu ${vnd(T.got)} / ${vnd(T.due)}`} icon={Icon.money} link="/bao-cao?tab=chot_thang">
@@ -74,6 +74,13 @@ export function RentWidget() {
               <td data-label="Tỉ lệ"><Bar v={pct(x.got, x.due)} /></td>
             </tr>
           ))}</tbody>
+          {g.length > 1 ? <tfoot><tr className="tot">
+            <td>Tổng cộng{T.n ? <div className="t2">{T.n} phòng chưa thu</div> : null}</td>
+            <td data-label="Phải thu" className="num">{vnd(T.due)}</td>
+            <td data-label="Đã thu" className="num">{vnd(T.got)}</td>
+            <td data-label="Còn lại" className="num">{vnd(T.due - T.got)}</td>
+            <td data-label="Tỉ lệ"><Bar v={pct(T.got, T.due)} /></td>
+          </tr></tfoot> : null}
         </table></div>
       </Body>
     </WidgetCard>
@@ -107,6 +114,13 @@ export function ContractWidget() {
               <td data-label="Hết hạn ≤ 30 ngày"><div className="mc-rooms">{codes(x.soon, true)}</div></td>
             </tr>
           ))}</tbody>
+          {g.length > 1 ? <tfoot><tr className="tot">
+            <td>Tổng cộng (số phòng)</td>
+            <td data-label="Chưa có HĐ" className="num">{g.reduce((n, x) => n + x.noHd.length, 0)}</td>
+            <td data-label="Thiếu CCCD" className="num">{g.reduce((n, x) => n + x.cccd.length, 0)}</td>
+            <td data-label="Đã hết hạn" className="num">{g.reduce((n, x) => n + x.late.length, 0)}</td>
+            <td data-label="Hết hạn ≤ 30 ngày" className="num">{g.reduce((n, x) => n + x.soon.length, 0)}</td>
+          </tr></tfoot> : null}
         </table></div>
       </Body>
     </WidgetCard>
@@ -127,7 +141,7 @@ export function OccupancyWidget() {
     });
     return [...m.values()];
   }, [rows]);
-  const T = g.reduce((s, x) => ({ n: s.n + x.n, o: s.o + x.o }), { n: 0, o: 0 });
+  const T = g.reduce((s, x) => ({ n: s.n + x.n, o: s.o + x.o, tr: s.tr + x.tr }), { n: 0, o: 0, tr: 0 });
   return (
     <WidgetCard title="Lấp đầy hôm nay" sub={`${T.o}/${T.n} phòng đang ở · ${pct(T.o, T.n)}%`} icon={Icon.building} link="/bao-cao">
       <Body rows={rows} err={err} empty="Chưa có phòng thuê tháng">
@@ -141,6 +155,12 @@ export function OccupancyWidget() {
               <td data-label="Lấp đầy"><Bar v={pct(x.o, x.n)} /></td>
             </tr>
           ))}</tbody>
+          {g.length > 1 ? <tfoot><tr className="tot">
+            <td>Tổng cộng</td>
+            <td data-label="Đang ở" className="num">{T.o}/{T.n}</td>
+            <td data-label="Trống" className="num">{T.tr}</td>
+            <td data-label="Lấp đầy"><Bar v={pct(T.o, T.n)} /></td>
+          </tr></tfoot> : null}
         </table></div>
       </Body>
     </WidgetCard>
@@ -163,7 +183,7 @@ export function CashWidget() {
     });
     return [...m.values()].sort((a, b) => b.thu - a.thu);
   }, [rows]);
-  const T = g.reduce((s, x) => ({ thu: s.thu + x.thu, chi: s.chi + x.chi }), { thu: 0, chi: 0 });
+  const T = g.reduce((s, x) => ({ thu: s.thu + x.thu, chi: s.chi + x.chi, coc: s.coc + x.coc }), { thu: 0, chi: 0, coc: 0 });
   return (
     <WidgetCard title="Thu chi tháng này" sub={`Từ 01/${t.slice(5, 7)}: thu ${vnd(T.thu)}${fin ? ` · chi ${vnd(T.chi)}` : ""}`} icon={Icon.chart} link="/bao-cao">
       <Body rows={rows} err={err} empty="Chưa có khoản thu chi nào trong tháng">
@@ -177,6 +197,12 @@ export function CashWidget() {
               <td data-label="Cọc (riêng)" className="num">{vnd(x.coc)}</td>
             </tr>
           ))}</tbody>
+          {g.length > 1 ? <tfoot><tr className="tot">
+            <td>Tổng cộng</td>
+            <td data-label="Thu" className="num">{vnd(T.thu)}</td>
+            {fin ? <><td data-label="Chi" className="num">{vnd(T.chi)}</td><td data-label="Thu − chi" className="num">{vnd(T.thu - T.chi)}</td></> : null}
+            <td data-label="Cọc (riêng)" className="num">{vnd(T.coc)}</td>
+          </tr></tfoot> : null}
         </table></div>
       </Body>
     </WidgetCard>
@@ -188,7 +214,7 @@ type FB = { grp_key: string; grp_name: string; total: number; cho_cong_ty: numbe
 export function FeedbackWidget() {
   const t = todayVN();
   const { rows, err } = useRpcRows<FB>("report_feedback", { p_from: t.slice(0, 8) + "01", p_to: t, p_group: "toa" });
-  const T = (rows ?? []).reduce((s, x) => ({ n: s.n + x.total, wait: s.wait + x.chua_tra_loi }), { n: 0, wait: 0 });
+  const T = (rows ?? []).reduce((s, x) => ({ n: s.n + x.total, wait: s.wait + x.chua_tra_loi, cty: s.cty + x.cho_cong_ty, dong: s.dong + x.da_dong }), { n: 0, wait: 0, cty: 0, dong: 0 });
   return (
     <WidgetCard title="Phản ánh tháng này" sub={`${T.n} phản ánh, ${T.wait} chưa trả lời`} icon={Icon.help} link="/phan-anh" linkText="Mở phản ánh">
       <Body rows={rows} err={err} empty="Chưa có phản ánh nào trong tháng">
@@ -203,6 +229,13 @@ export function FeedbackWidget() {
               <td data-label="Đã đóng" className="num">{x.da_dong}</td>
             </tr>
           ))}</tbody>
+          {(rows ?? []).length > 1 ? <tfoot><tr className="tot">
+            <td>Tổng cộng</td>
+            <td data-label="Tổng" className="num">{T.n}</td>
+            <td data-label="Chưa trả lời" className="num">{T.wait}</td>
+            <td data-label="Chờ công ty" className="num">{T.cty}</td>
+            <td data-label="Đã đóng" className="num">{T.dong}</td>
+          </tr></tfoot> : null}
         </table></div>
       </Body>
     </WidgetCard>

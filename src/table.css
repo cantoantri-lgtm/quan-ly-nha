@@ -56,6 +56,7 @@ table.dt .kcell .rq-ico { width: 30px; height: 30px; border-radius: 9px; }
 table.dt .kcell .rq-ico svg { width: 17px; height: 17px; }
 table.dt .clip { max-width: 360px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 table.dt tfoot td { padding: 10px 12px; font-weight: 700; background: var(--surface-2); border-top: 1px solid var(--line); }
+table.dt tfoot tr.tot td { border-top: 2px solid var(--line); }
 .dt-empty { padding: 36px 16px; text-align: center; color: var(--muted); }
 .dt-link { color: var(--brand); font-weight: 650; }
 
@@ -83,6 +84,10 @@ table.dt tfoot td { padding: 10px 12px; font-weight: 700; background: var(--surf
   table.dt.cards tbody td.acts-cell { order: -1; justify-content: flex-start; padding-bottom: 6px; }
   table.dt.cards td .clip { max-width: none; text-align: right; }
   table.dt.cards tfoot { display: block; } table.dt.cards tfoot tr { display: flex; justify-content: space-between; }
+  /* Dòng tổng cộng (trang chủ): giữ dạng thẻ như các dòng trên, có nhãn từng cột */
+  table.dt.cards tfoot tr.tot { display: grid; gap: 4px; padding: 10px 14px; background: var(--surface-2); border-top: 2px solid var(--line); }
+  table.dt.cards tfoot tr.tot td { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; padding: 0; border: 0; background: none; text-align: right; }
+  table.dt.cards tfoot tr.tot td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 12.5px; font-weight: 400; flex: none; text-align: left; }
   .tiles .tile { flex: 1 1 calc(50% - 10px); justify-content: space-between; }
 }
 
