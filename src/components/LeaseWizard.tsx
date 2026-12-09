@@ -56,7 +56,8 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
   const [people, setPeople] = useState<Person[]>(() => (contractId ? [] : [newPerson()]));
   const [repKey, setRepKey] = useState(() => people[0]?.key ?? "");
   const [tConsent, setTConsent] = useState(false);
-  const [makeAcc, setMakeAcc] = useState(true);
+  // Khách thuê tháng mặc định tạo tài khoản app; khách ở ngắn hạn (thuê đêm) thì không
+  const [makeAcc, setMakeAcc] = useState(room.rent_mode === "thang");
   const [accPw, setAccPw] = useState(tempPassword());
   const [cred, setCred] = useState<string>("");
   // Bước 2
@@ -159,7 +160,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
     }
     if (!saved && makeAcc) {
       const rep = people.find((x) => x.key === repKey) ?? people[0];
-      if (!/^0\d{9}$/.test(normPhone(rep.phone))) return `Khách đại diện ${rep.name.trim()}: cần số điện thoại 10 số để tạo tài khoản app.`;
+      if (!/^0\d{9}$/.test(normPhone(rep.phone))) return `Khách đại diện ${rep.name.trim()}: cần số điện thoại 10 số để tạo tài khoản app. Khách ở ngắn hạn không cần tài khoản: bỏ tích "Tạo tài khoản app".`;
       const accBad = accountIdError(rep.idType, normId(rep.idType, rep.idNo)); if (accBad) return `Khách đại diện ${rep.name.trim()}: ${accBad}.`;
       if (accPw.length < 6) return "Mật khẩu tạm cần ít nhất 6 ký tự.";
     }
@@ -352,7 +353,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
                     </label>
                   ) : null}
                   <label className="field"><span>Họ tên *</span><input className="input" value={x.name} onChange={(e) => setPerson(x.key, { name: e.target.value })} /></label>
-                  <label className="field"><span>Số điện thoại{!saved && x.key === repKey && makeAcc ? " * (đăng nhập app)" : ""}</span><input className="input" inputMode="tel" value={x.phone} onChange={(e) => setPerson(x.key, { phone: e.target.value })} /></label>
+                  <label className="field"><span>Số điện thoại{!saved && x.key === repKey && makeAcc ? " * (đăng nhập app)" : " (không bắt buộc)"}</span><input className="input" inputMode="tel" value={x.phone} onChange={(e) => setPerson(x.key, { phone: e.target.value })} /></label>
                   <label className="field"><span>Giấy tờ</span>
                     <Combo value={x.idType} options={ID_TYPES} label={`Giấy tờ người ở ${i + 1}`} onChange={(k) => setPerson(x.key, { idType: k, idNo: "", photos: {} })} /></label>
                   <div className="row" style={{ alignItems: "flex-start" }}>
@@ -378,7 +379,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
                 <>
                   <label className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
                     <input type="checkbox" checked={makeAcc} onChange={(e) => setMakeAcc(e.target.checked)} style={{ marginTop: 4 }} />
-                    <span className="small">Tạo tài khoản app cho khách đại diện (đăng nhập bằng SĐT, nhận phiếu thu, xem hoá đơn, gửi phản ánh).</span>
+                    <span className="small">Tạo tài khoản app cho khách đại diện (đăng nhập bằng SĐT, nhận phiếu thu, xem hoá đơn, gửi phản ánh). Khách ở ngắn hạn: bỏ tích, không cần số điện thoại.</span>
                   </label>
                   {makeAcc ? (
                     <label className="field"><span>Mật khẩu tạm cho khách</span>

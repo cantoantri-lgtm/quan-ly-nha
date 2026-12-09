@@ -443,7 +443,7 @@ function AddOccupant({ c, taken, onClose, onSaved }: { c: Contract; taken: strin
             <small className="muted">Khách phải đủ giấy tờ (CCCD hoặc hộ chiếu, đồng ý lưu, ảnh) mới thêm được.</small></label>
         ) : (<>
           <label className="field"><span>Họ tên *</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <label className="field"><span>Số điện thoại</span><input className="input" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
+          <label className="field"><span>Số điện thoại (không bắt buộc)</span><input className="input" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
           <label className="field"><span>Giấy tờ</span>
             <Combo value={idType} options={ID_TYPES} onChange={(k) => { setIdType(k); setIdNo(""); setPhotos({}); }} /></label>
           {idType === "passport" ? <label className="field"><span>Quốc tịch *</span><input className="input" value={nation} onChange={(e) => setNation(e.target.value)} placeholder="VD: Hàn Quốc" /></label> : null}

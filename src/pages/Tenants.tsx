@@ -134,12 +134,13 @@ export function TenantSheet({ buildingId, tenant, onClose, onSaved }: {
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr(null);
     const digits = normId(idType, idNo);
-    const bad = digits ? idError(idType, digits) : null;
+    if (!digits) { setErr(`Nhập số ${ID_NAME[idType]}: khách ở trọ bắt buộc có CCCD hoặc hộ chiếu.`); return; }
+    const bad = idError(idType, digits);
     if (bad) { setErr(bad.charAt(0).toUpperCase() + bad.slice(1) + ". Kiểm tra lại."); return; }
     if (idType === "passport" && !nation.trim()) { setErr("Khách dùng hộ chiếu: nhập quốc tịch."); return; }
     setBusy(true);
     const row = {
-      building_id: buildingId, full_name: name.trim(), phone: phone.trim() || null, id_number: digits || null,
+      building_id: buildingId, full_name: name.trim(), phone: phone.trim() || null, id_number: digits,
       id_type: idType, nationality: idType === "passport" ? nation.trim() || null : null,
       id_issued_date: idDate || null, id_issued_place: idPlace.trim() || null, id_address: idAddr.trim() || null, date_of_birth: dob || null, hometown: home.trim() || null,
       note: note.trim() || null, flag, flag_note: flag ? flagNote.trim() || null : null,
@@ -160,14 +161,14 @@ export function TenantSheet({ buildingId, tenant, onClose, onSaved }: {
       <form className="stack" onSubmit={submit}>
         <label className="field"><span>Họ tên *</span><input id="t-name" className="input" value={name} onChange={(e) => setName(e.target.value)} required /></label>
         <div className="row" style={{ alignItems: "flex-start" }}>
-          <label className="field" style={{ flex: "1 1 150px" }}><span>Số điện thoại</span><input id="t-phone" className="input" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
+          <label className="field" style={{ flex: "1 1 150px" }}><span>Số điện thoại (không bắt buộc)</span><input id="t-phone" className="input" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
           <label className="field" style={{ flex: "1 1 150px" }}><span>Ngày sinh</span><input id="t-dob" className="input" type="date" value={dob} onChange={(e) => setDob(e.target.value)} /></label>
         </div>
         <label className="field"><span>Giấy tờ</span>
           <Combo id="t-idtype" value={idType} options={ID_TYPES} onChange={setIdType} />
           {tenant && tenant.id_type !== idType ? <small style={{ color: "var(--today)" }}>Đổi loại giấy tờ: nhớ tải lại ảnh đúng loại ở hồ sơ khách.</small> : null}</label>
         {idType === "passport" ? <label className="field"><span>Quốc tịch *</span><input id="t-nation" className="input" value={nation} onChange={(e) => setNation(e.target.value)} placeholder="VD: Hàn Quốc" /></label> : null}
-        <label className="field"><span>Số {ID_NAME[idType]}</span><input id="t-id" className="input num" inputMode={idType === "passport" ? "text" : "numeric"} autoCapitalize="characters" value={idNo}
+        <label className="field"><span>Số {ID_NAME[idType]} *</span><input id="t-id" className="input num" inputMode={idType === "passport" ? "text" : "numeric"} autoCapitalize="characters" value={idNo}
           onChange={(e) => setIdNo(idType === "passport" ? e.target.value.toUpperCase() : e.target.value.replace(/[^\d\s]/g, ""))} placeholder={idType === "passport" ? "VD: M12345678" : "12 chữ số"} /></label>
         <div className="row" style={{ alignItems: "flex-start" }}>
           <label className="field" style={{ flex: "1 1 150px" }}><span>Ngày cấp</span><input id="t-iddate" className="input" type="date" value={idDate} onChange={(e) => setIdDate(e.target.value)} /></label>

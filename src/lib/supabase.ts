@@ -59,6 +59,7 @@ export async function callAccountFn<T = unknown>(body: Record<string, unknown>, 
 export function friendlyError(e: unknown): string {
   const m = (e as { message?: string })?.message ?? String(e);
   if (/row-level security/i.test(m)) return "Bạn không có quyền thực hiện thao tác này.";
+  if (/tenants_id_number_required/i.test(m)) return "Khách ở trọ bắt buộc có số CCCD hoặc hộ chiếu.";
   if (/duplicate key/i.test(m)) return "Dữ liệu bị trùng (mã hoặc số điện thoại đã tồn tại).";
   if (/Failed to fetch|NetworkError/i.test(m)) return "Mất kết nối mạng. Kiểm tra mạng rồi thử lại.";
   return m;
