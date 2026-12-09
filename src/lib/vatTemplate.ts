@@ -5,6 +5,8 @@
  * Nội dung hoá đơn 3 dòng: Tiền thuê trọ (10%), Tiền điện, nước (8%), Tiền dịch vụ khác (dịch vụ, xe, khác, 8%).
  * Đủ 38 cột A..AL, tên cột giữ nguyên file mẫu.
  * Thông tin người mua chỉ ghi ở dòng đầu của hoá đơn (như dòng ví dụ của file mẫu).
+ * Tên khách ghi cả cột "Tên đơn vị mua hàng" và "Người mua hàng" (anh Trí chốt 09/12/2026).
+ * Tiền thuế GTGT mỗi dòng = số tiền đã gồm thuế trừ thành tiền chưa thuế, nên thành tiền + tiền thuế = số khách trả.
  */
 import { saveWorkbook } from "./xlsx";
 import { paidViaShort } from "./money";
@@ -21,7 +23,7 @@ export type VatRow = {
 };
 
 /** Vị trí cột trong file mẫu (1 = A) */
-const COL = { stt: 1, ngay: 2, diaChi: 5, nguoiMua: 7, sdt: 10, cccd: 11, hoChieu: 12, httt: 15, thueSuat: 20, tenHang: 22, dvt: 24, soLuong: 25, donGia: 26, thanhTien: 29, loai: 30 };
+const COL = { stt: 1, ngay: 2, donVi: 3, diaChi: 5, nguoiMua: 7, sdt: 10, cccd: 11, hoChieu: 12, httt: 15, thueSuat: 20, tienThue: 21, tenHang: 22, dvt: 24, soLuong: 25, donGia: 26, thanhTien: 29, loai: 30 };
 const ROOM_RATE = 10;
 
 function ddmmyyyy(iso: string) { const [y, m, d] = iso.slice(0, 10).split("-"); return `${d}/${m}/${y}`; }
@@ -103,12 +105,14 @@ export function templateRows(rows: VatRow[]): (string | number | null)[][] {
       if (j === 0) {
         set(COL.ngay, ddmmyyyy(r.collected_at));
         set(COL.diaChi, r.id_address ?? null);
+        set(COL.donVi, r.tenant_name);
         set(COL.nguoiMua, r.tenant_name);
         set(COL.sdt, r.phone ?? null);
         if (r.id_number) set(isPassport(r) ? COL.hoChieu : COL.cccd, r.id_number.trim());
         set(COL.httt, paidViaShort(r.paid_via));
       }
       set(COL.thueSuat, it.rate);
+      set(COL.tienThue, it.gross - it.pre);
       set(COL.tenHang, it.name);
       set(COL.dvt, "Tháng");
       set(COL.soLuong, 1);
