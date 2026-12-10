@@ -62,10 +62,17 @@ export function RentWidget() {
     const lateRows = open.filter((r) => r.due_date && r.due_date < today);
     const late = lateRows.reduce((t, r) => t + Number(r.invoice_amount ?? 0), 0);
     const notYet = open.reduce((t, r) => t + Number(r.invoice_amount ?? 0), 0) - late;
-    return { id: b.id, code: b.code, due, got, n: b.count.chua_thu, late, notYet, nLate: lateRows.length };
+    const soonDates = open.filter((r) => !(r.due_date && r.due_date < today)).map((r) => r.due_date ?? "");
+    return { id: b.id, code: b.code, due, got, n: b.count.chua_thu, late, notYet, nLate: lateRows.length, soonDates };
   }), [rows, today]);
-  const T = g.reduce((t, x) => ({ due: t.due + x.due, got: t.got + x.got, n: t.n + x.n, late: t.late + x.late, notYet: t.notYet + x.notYet, nLate: t.nLate + x.nLate }),
-    { due: 0, got: 0, n: 0, late: 0, notYet: 0, nLate: 0 });
+  const T = g.reduce((t, x) => ({ due: t.due + x.due, got: t.got + x.got, n: t.n + x.n, late: t.late + x.late, notYet: t.notYet + x.notYet, nLate: t.nLate + x.nLate, soonDates: [...t.soonDates, ...x.soonDates] }),
+    { due: 0, got: 0, n: 0, late: 0, notYet: 0, nLate: 0, soonDates: [] as string[] });
+  // Nợ chưa tới hạn: số phòng và ngày hạn thu (dd/mm), nhiều ngày thì liệt kê tăng dần
+  const soonCell = (v: number, dates: string[]) => {
+    const ds = [...new Set(dates.filter(Boolean))].sort();
+    const shown = ds.slice(0, 3).map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`).join(", ") + (ds.length > 3 ? "…" : "");
+    return <td data-label="Nợ chưa tới hạn" className="num">{vnd(v)}{dates.length ? <div className="t2">{dates.length} phòng{ds.length ? ` · hạn ${shown}` : ""}</div> : null}</td>;
+  };
   const lateCell = (v: number, n: number) => <td data-label="Nợ quá hạn" className="num" style={v ? { color: "var(--late)" } : undefined}><b>{vnd(v)}</b>{n ? <div className="t2">{n} phòng</div> : null}</td>;
   const rp = rows?.[0]?.rent_period;
   return (
@@ -80,7 +87,7 @@ export function RentWidget() {
               <td data-label="Đã thu" className="num">{vnd(x.got)}</td>
               <td data-label="Còn lại" className="num"><b>{vnd(x.due - x.got)}</b></td>
               {lateCell(x.late, x.nLate)}
-              <td data-label="Nợ chưa tới hạn" className="num">{vnd(x.notYet)}</td>
+              {soonCell(x.notYet, x.soonDates)}
               <td data-label="Tỉ lệ"><Bar v={pct(x.got, x.due)} /></td>
             </tr>
           ))}</tbody>
@@ -90,7 +97,7 @@ export function RentWidget() {
             <td data-label="Đã thu" className="num">{vnd(T.got)}</td>
             <td data-label="Còn lại" className="num">{vnd(T.due - T.got)}</td>
             {lateCell(T.late, T.nLate)}
-            <td data-label="Nợ chưa tới hạn" className="num">{vnd(T.notYet)}</td>
+            {soonCell(T.notYet, T.soonDates)}
             <td data-label="Tỉ lệ"><Bar v={pct(T.got, T.due)} /></td>
           </tr></tfoot> : null}
         </table></div>
