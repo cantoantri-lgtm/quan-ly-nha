@@ -14,14 +14,15 @@ import Pivot, { withSales, type Dim, type SaleMap, type WithSale } from "../comp
 import "../reports.css";
 
 type Tab = "chot_thang" | "thu_chi" | "lap_day" | "phan_anh" | "loi_nhuan" | "so_thu_chi" | "chi_phi" | "doi_soat";
-type Group = "toa" | "nhan_vien" | "lead" | "sale" | "lead_sale";
+type Group = "toa" | "nhan_vien" | "lead" | "sale" | "lead_sale" | "quan_ly";
 type G = { k: Group; t: string };
-// Nhóm theo từng loại báo cáo. Sale = nhân viên KD phụ trách toà; Leader sale = trưởng nhóm của sale đó (Sơ đồ công ty).
-const CASH_GROUPS: G[] = [{ k: "toa", t: "Toà nhà" }, { k: "sale", t: "Sale" }, { k: "lead_sale", t: "Leader sale" }, { k: "nhan_vien", t: "Người thu tiền" }];
-const OCC_GROUPS: G[] = [{ k: "toa", t: "Toà nhà" }, { k: "sale", t: "Sale" }, { k: "lead_sale", t: "Leader sale" }];
+// Quy tắc mở xuống (anh Trí chốt 10/12/2026): Quản lý › Leader sale › Sale › Toà nhà › Phòng trọ. Chọn cấp nào thì bắt đầu từ cấp đó.
+// Quản lý = Trưởng phòng Kinh doanh (Sơ đồ công ty); Sale = nhân viên KD phụ trách toà; Leader sale = trưởng nhóm của sale đó.
+const CASH_GROUPS: G[] = [{ k: "quan_ly", t: "Quản lý" }, { k: "lead_sale", t: "Leader sale" }, { k: "sale", t: "Sale" }, { k: "toa", t: "Toà nhà" }, { k: "nhan_vien", t: "Người thu tiền" }];
+const OCC_GROUPS: G[] = [{ k: "quan_ly", t: "Quản lý" }, { k: "lead_sale", t: "Leader sale" }, { k: "sale", t: "Sale" }, { k: "toa", t: "Toà nhà" }];
 const FB_GROUPS: G[] = [{ k: "toa", t: "Toà nhà" }, { k: "nhan_vien", t: "Nhân viên" }, { k: "lead", t: "Lead Sale" }];
-const SALE_NOTE = " Sale = nhân viên phòng Kinh doanh được gán phụ trách toà (Quản trị → Nhân sự); Leader sale = Trưởng nhóm của sale đó trong Sơ đồ công ty. Toà có nhiều sale thì số liệu toà tính cho mỗi người, nên dòng Cộng lấy theo toà.";
-const overlaps = (k: Group) => k === "sale" || k === "lead_sale";   // toà nhiều sale → tính cho mỗi người
+const SALE_NOTE = " Quản lý = Trưởng phòng Kinh doanh trong Sơ đồ công ty. Sale = nhân viên phòng Kinh doanh được gán phụ trách toà (Quản trị → Nhân sự); Leader sale = Trưởng nhóm của sale đó trong Sơ đồ công ty. Toà có nhiều sale thì số liệu toà tính cho mỗi người, nên dòng Cộng lấy theo toà.";
+const overlaps = (k: Group) => k === "sale" || k === "lead_sale" || k === "quan_ly";   // toà nhiều sale → tính cho mỗi người
 const n0 = (x: number | string | null | undefined) => Number(x ?? 0);
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : 0);
 const dmy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
@@ -40,7 +41,7 @@ export default function Reports() {
   const [to, setTo] = useState(() => todayVN());
   const [groups, setGroups] = useState<Partial<Record<Tab, Group>>>({});
   const list = tab === "thu_chi" ? CASH_GROUPS : tab === "lap_day" ? OCC_GROUPS : tab === "phan_anh" ? FB_GROUPS : [];
-  const group: Group = groups[tab] ?? "toa";
+  const group: Group = groups[tab] ?? (tab === "thu_chi" || tab === "lap_day" ? "quan_ly" : "toa");
   const setGroup = (g: Group) => setGroups((cur) => ({ ...cur, [tab]: g }));
   const tabs: { k: Tab; t: string }[] = [
     { k: "thu_chi", t: "Thu chi" }, { k: "chot_thang", t: "Chốt tháng" }, { k: "lap_day", t: "Lấp đầy" }, ...(isLeadUp ? [{ k: "phan_anh" as Tab, t: "Phản ánh" }] : []),
@@ -62,7 +63,7 @@ export default function Reports() {
         ) : null}
         {list.length ? (
           <div className="chips" role="group" aria-label="Nhóm theo">
-            {list.map((g) => <button key={g.k} className="chip" aria-pressed={group === g.k} onClick={() => setGroup(g.k)}>Theo {g.k === "toa" || g.k === "nhan_vien" ? g.t.toLowerCase() : g.t}</button>)}
+            {list.map((g) => <button key={g.k} className="chip" aria-pressed={group === g.k} onClick={() => setGroup(g.k)}>Theo {g.k === "toa" || g.k === "nhan_vien" || g.k === "quan_ly" ? g.t.toLowerCase() : g.t}</button>)}
           </div>
         ) : null}
         {tab === "thu_chi" ? <CashTab from={from} to={to} group={group} isManager={fin} /> : null}
@@ -106,7 +107,7 @@ function Money({ v, neg }: { v: number; neg?: boolean }) {
   return <span className={neg && v < 0 ? "neg num" : "num"}>{vnd(v)}</span>;
 }
 
-type CFD = { building_id: string | null; building_name: string; user_key: string; user_name: string; tien_phong: number; phieu_thu: number; doanh_thu_dem: number; tien_coc: number; chi: number; thu: number; rong: number };
+type CFD = { building_id: string | null; building_name: string; room_id: string | null; room_code: string; user_key: string; user_name: string; tien_phong: number; phieu_thu: number; doanh_thu_dem: number; tien_coc: number; chi: number; thu: number; rong: number };
 type OccR = { building_id: string; building_name: string; room_id: string; room_code: string; floor: number | null; status: string; room_days: number; occupied_days: number };
 const ROOM_ST: Record<string, string> = { dang_o: "Đang ở", trong: "Trống", dang_sua: "Đang sửa", giu_cho: "Giữ chỗ" };
 // Các cấp pivot dùng chung
@@ -115,9 +116,12 @@ const D_TOA: Dim<{ building_id: string | null; building_name: string }> = { id: 
 const D_TOA_S: Dim<{ building_id: string | null; building_name: string }> = { ...D_TOA, label: (f) => f.building_name.split(" · ")[0] };
 const D_SALE: Dim<{ sale_key: string; sale_name: string }> = { id: "sale", title: "Sale", key: (f) => f.sale_key, label: (f) => f.sale_name };
 const D_LEAD: Dim<{ lead_key: string; lead_name: string }> = { id: "lead", title: "Leader sale", key: (f) => f.lead_key, label: (f) => f.lead_name };
+const D_MGR: Dim<{ mgr_key: string; mgr_name: string }> = { id: "mgr", title: "Quản lý", key: (f) => f.mgr_key, label: (f) => f.mgr_name };
+// Phòng trong báo cáo thu chi: khoản không gắn phòng (thu khác, chi) gom vào "Không gắn phòng", xếp cuối
+const D_ROOM_C: Dim<CFD> = { id: "phong", title: "Phòng", key: (f) => f.room_id ?? "none", label: (f) => (f.room_id ? `P.${f.room_code}` : "Không gắn phòng") };
 const D_USER: Dim<CFD> = { id: "nguoi_thu", title: "Người thu", key: (f) => f.user_key, label: (f) => f.user_name };
 const D_ROOM: Dim<OccR> = { id: "phong", title: "Phòng", key: (f) => f.room_id, label: (f) => `P.${f.room_code} ${ROOM_ST[f.status] ?? f.status}` };
-const ABOVE_TOA = new Set(["lead", "sale"]);
+const ABOVE_TOA = new Set(["mgr", "lead", "sale"]);
 
 function useSaleMap(on: boolean) {
   const [map, setMap] = useState<SaleMap[] | null>(null);
@@ -136,7 +140,8 @@ function CashTab({ from, to, group, isManager }: { from: string; to: string; gro
   const sum = useMemo(() => { const s = caZero(); (rows ?? []).forEach((r) => caAdd(s, r)); return s; }, [rows]);
   // Cấp mở xuống theo nhóm đang chọn
   const dims = useMemo(() => (
-    group === "sale" ? [D_SALE, D_TOA_S, D_USER] : group === "lead_sale" ? [D_LEAD, D_SALE, D_TOA_S, D_USER] : group === "nhan_vien" ? [D_USER, D_TOA_S] : [D_TOA, D_USER]
+    group === "quan_ly" ? [D_MGR, D_LEAD, D_SALE, D_TOA_S, D_ROOM_C] : group === "lead_sale" ? [D_LEAD, D_SALE, D_TOA_S, D_ROOM_C]
+      : group === "sale" ? [D_SALE, D_TOA_S, D_ROOM_C] : group === "nhan_vien" ? [D_USER, D_TOA_S, D_ROOM_C] : [D_TOA, D_ROOM_C]
   ) as unknown as Dim<WithSale<CFD>>[], [group]);
   const facts = useMemo(() => (overlaps(group) ? (map ? withSales(rows ?? [], map) : []) : (rows ?? []) as WithSale<CFD>[]), [rows, map, group]);
   const waiting = overlaps(group) && rows !== null && map === null;
@@ -176,7 +181,8 @@ function OccTab({ from, to, group }: { from: string; to: string; group: Group })
   const map = useSaleMap(overlaps(group));
   const t = useMemo(() => { const s = oaZero(); (rows ?? []).forEach((r) => oaAdd(s, r)); return s; }, [rows]);
   const dims = useMemo(() => (
-    group === "sale" ? [D_SALE, D_TOA_S, D_ROOM] : group === "lead_sale" ? [D_LEAD, D_SALE, D_TOA_S, D_ROOM] : [D_TOA, D_ROOM]
+    group === "quan_ly" ? [D_MGR, D_LEAD, D_SALE, D_TOA_S, D_ROOM] : group === "lead_sale" ? [D_LEAD, D_SALE, D_TOA_S, D_ROOM]
+      : group === "sale" ? [D_SALE, D_TOA_S, D_ROOM] : [D_TOA, D_ROOM]
   ) as unknown as Dim<WithSale<OccR>>[], [group]);
   const facts = useMemo(() => (overlaps(group) ? (map ? withSales(rows ?? [], map) : []) : (rows ?? []) as WithSale<OccR>[]), [rows, map, group]);
   const waiting = overlaps(group) && rows !== null && map === null;

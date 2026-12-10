@@ -87,18 +87,19 @@ export default function Pivot<F, A>({ facts, dims, zero, add, head, cells, order
   );
 }
 
-/** Gắn sale / leader sale của toà vào từng dòng số liệu. Toà nhiều sale → dòng được nhân lên cho mỗi sale. */
-export type SaleMap = { building_id: string; sale_key: string; sale_name: string; lead_key: string; lead_name: string };
-export type WithSale<F> = F & { sale_key: string; sale_name: string; lead_key: string; lead_name: string };
+/** Gắn quản lý / leader sale / sale của toà vào từng dòng số liệu (SQL 151). Toà nhiều sale → dòng được nhân lên cho mỗi sale. */
+export type SaleMap = { building_id: string; sale_key: string; sale_name: string; lead_key: string; lead_name: string; mgr_key: string; mgr_name: string };
+export type WithSale<F> = F & { sale_key: string; sale_name: string; lead_key: string; lead_name: string; mgr_key: string; mgr_name: string };
 export function withSales<F extends { building_id: string | null }>(facts: F[], map: SaleMap[]): WithSale<F>[] {
   const by = new Map<string, SaleMap[]>();
   map.forEach((m) => { const l = by.get(m.building_id) ?? []; if (!l.some((x) => x.sale_key === m.sale_key)) l.push(m); by.set(m.building_id, l); });
   const out: WithSale<F>[] = [];
   for (const f of facts) {
     const tuples = f.building_id ? by.get(f.building_id) : null;
-    if (!f.building_id) out.push({ ...f, sale_key: "khong_toa", sale_name: "Không gắn toà", lead_key: "khong_toa", lead_name: "Không gắn toà" });
-    else if (!tuples?.length) out.push({ ...f, sale_key: "none", sale_name: "Chưa gán sale", lead_key: "none", lead_name: "Chưa gán sale" });
-    else tuples.forEach((t) => out.push({ ...f, sale_key: t.sale_key, sale_name: t.sale_name, lead_key: t.lead_key, lead_name: t.lead_name }));
+    const mg = map[0] ?? { mgr_key: "none", mgr_name: "Chưa gán Quản lý" };
+    if (!f.building_id) out.push({ ...f, sale_key: "khong_toa", sale_name: "Không gắn toà", lead_key: "khong_toa", lead_name: "Không gắn toà", mgr_key: "khong_toa", mgr_name: "Không gắn toà" });
+    else if (!tuples?.length) out.push({ ...f, sale_key: "none", sale_name: "Chưa gán sale", lead_key: "none", lead_name: "Chưa gán sale", mgr_key: mg.mgr_key, mgr_name: mg.mgr_name });
+    else tuples.forEach((t) => out.push({ ...f, sale_key: t.sale_key, sale_name: t.sale_name, lead_key: t.lead_key, lead_name: t.lead_name, mgr_key: t.mgr_key, mgr_name: t.mgr_name }));
   }
   return out;
 }
