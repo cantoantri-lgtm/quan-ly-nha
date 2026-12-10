@@ -40,7 +40,9 @@ const fmtTime = (iso: string) => {
 export default function Invoices({ buildingId, embedded, range }: { buildingId?: string; embedded?: boolean; range?: DateRange } = {}) {
   const params = useParams();
   const id = buildingId ?? params.id;
-  const { buildings, isManager, toast } = useSession();
+  const { buildings, isManager, can, toast } = useSession();
+  // Quyền "Quản lý phòng trọ" mức Sửa (SQL 150): kế toán bỏ đánh dấu đã thu, sửa phiếu thu sale ghi sai
+  const canFix = isManager || can("phong_tro", 2);
   const building = buildings.find((b) => b.id === id);
   const [period0, setPeriod] = useState(() => monthKey(new Date(todayVN() + "T00:00:00")));
   const period = range ? range.to.slice(0, 8) + "01" : period0;   // tháng dùng cho nút tạo hoá đơn
@@ -142,7 +144,7 @@ export default function Invoices({ buildingId, embedded, range }: { buildingId?:
           </div>
         )}
       </Wrap>
-      {opened ? <InvoiceSheet inv={opened} bank={bank} canUndo={isManager} onClose={() => setOpenId(null)} onChanged={load} /> : null}
+      {opened ? <InvoiceSheet inv={opened} bank={bank} canUndo={canFix} onClose={() => setOpenId(null)} onChanged={load} /> : null}
     </>
   );
 }
@@ -154,13 +156,15 @@ const ADJ_CATS: [AdjCat, string][] = [["so_dien", "Số điện"], ["vao_giua_th
   ["thoa_thuan", "Giá thoả thuận"], ["tien_du", "Trừ tiền dư tháng trước"], ["bo_sung_phi", "Bổ sung phí"], ["khac", "Khác"]];
 
 function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice; bank: PaySettings | null; canUndo: boolean; onClose: () => void; onChanged: () => void }) {
-  const { toast, isLeadUp } = useSession();
-  // Hình thức thu khi ghi nhận tay (SQL 137): tiền mặt chỉ lead sale trở lên
+  const { toast, isLeadUp, can } = useSession();
+  // Hình thức thu khi ghi nhận tay (SQL 137): tiền mặt chỉ lead sale trở lên, hoặc quyền Sửa phòng trọ (SQL 150)
   const [via, setVia] = useState<"ck_tay" | "tien_mat">("ck_tay");
-  const VIA: ["ck_tay" | "tien_mat", string][] = isLeadUp ? [["ck_tay", "Chuyển khoản (khách đã chuyển)"], ["tien_mat", "Tiền mặt"]] : [["ck_tay", "Chuyển khoản (khách đã chuyển)"]];
+  const cashOk = isLeadUp || can("phong_tro", 2);
+  const VIA: ["ck_tay" | "tien_mat", string][] = cashOk ? [["ck_tay", "Chuyển khoản (khách đã chuyển)"], ["tien_mat", "Tiền mặt"]] : [["ck_tay", "Chuyển khoản (khách đã chuyển)"]];
   const viaText = via === "tien_mat" ? "tiền mặt" : "chuyển khoản";
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [fixing, setFixing] = useState(false);
   // Form thu tiền: sửa số tiền phải thu khi app tính sai (SQL 100 invoice_adjust)
   const [collect, setCollect] = useState(false);
   // Sửa số tiền từng khoản khi app tính sai (SQL 147): bắt buộc lý do, chỉ nội bộ xem
@@ -300,7 +304,7 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
               ) : null}
               <label className="field"><span>Hình thức thu</span>
                 <Combo id="inv-via" value={via} options={VIA} onChange={setVia} label="Hình thức thu" />
-                {!isLeadUp ? <small className="muted">Thu tiền mặt do lead sale trở lên ghi nhận.</small> : null}</label>
+                {!cashOk ? <small className="muted">Thu tiền mặt do lead sale trở lên ghi nhận.</small> : null}</label>
               <button className="btn block" disabled={busy || amt == null || amt <= 0} onClick={collectCash}>{busy ? "Đang lưu…" : `Xác nhận đã thu ${viaText}${amt != null ? ` ${vnd(amt)}` : ""}`}</button>
               <button type="button" className="btn ghost sm" onClick={() => { setCollect(false); setAmtStr(fmtAmt(inv.amount)); setReason(""); setCat(""); }}>Huỷ</button>
             </div>
@@ -314,10 +318,64 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
               <button className="btn secondary sm" onClick={() => setConfirm(false)}>Giữ nguyên</button>
               <button className="btn danger sm" disabled={busy} onClick={() => mark("chua_thu")}>Bỏ đánh dấu</button>
             </div>
-          ) : <button className="btn ghost" onClick={() => setConfirm(true)}>Bỏ đánh dấu đã thu</button>
+          ) : fixing ? (
+            <FixPaid inv={inv} onCancel={() => setFixing(false)} onSaved={() => { setFixing(false); onChanged(); }} />
+          ) : (
+            <div className="row">
+              {inv.paid_via !== "chuyen_khoan" ? <button className="btn secondary" onClick={() => setFixing(true)}>Sửa phiếu thu</button> : null}
+              <button className="btn ghost" onClick={() => setConfirm(true)}>Bỏ đánh dấu đã thu</button>
+            </div>
+          )
         ) : null}
       </div>
     </Sheet>
+  );
+}
+
+/** Sửa phiếu thu sale đã ghi sai (SQL 150 invoice_fix_paid): ngày thu, hình thức, số tiền. Lý do bắt buộc, lưu vào ghi chú hoá đơn. */
+function FixPaid({ inv, onCancel, onSaved }: { inv: Invoice; onCancel: () => void; onSaved: () => void }) {
+  const { toast } = useSession();
+  const [day, setDay] = useState(inv.collected_at?.slice(0, 10) ?? todayVN());
+  const [via, setVia] = useState<"ck_tay" | "tien_mat">(inv.paid_via === "tien_mat" ? "tien_mat" : "ck_tay");
+  const [amtStr, setAmtStr] = useState(() => fmtAmt(inv.amount));
+  const [cat, setCat] = useState<AdjCat | "">("");
+  const [why, setWhy] = useState("");
+  const [busy, setBusy] = useState(false);
+  const amt = parseMoney(amtStr);
+  const amtChanged = amt != null && Math.round(amt) !== Math.round(inv.amount);
+  const nothing = day === inv.collected_at?.slice(0, 10) && via === inv.paid_via && !amtChanged;
+  async function save() {
+    if (amt == null || amt <= 0) { toast("Nhập số tiền thu."); return; }
+    if (amtChanged && !cat) { toast("Chọn lý do điều chỉnh số tiền."); return; }
+    if (why.trim().length < 5) { toast("Ghi lý do sửa (ít nhất 5 ký tự)."); return; }
+    setBusy(true);
+    const { error } = await supabase.rpc("invoice_fix_paid", { p_invoice: inv.id, p_collected_at: day, p_via: via, p_amount: amt, p_reason: why.trim(), p_cat: amtChanged ? cat : null });
+    setBusy(false);
+    if (error) { toast(friendlyError(error)); return; }
+    toast("Đã sửa phiếu thu. Người ghi thu ban đầu được báo."); onSaved();
+  }
+  return (
+    <div className="card stack" style={{ padding: 12, gap: 8, background: "var(--surface-2)" }}>
+      <b>Sửa phiếu thu</b>
+      <small className="muted">Đang ghi: {vnd(inv.amount)} · {inv.collected_at ? ddmm(inv.collected_at.slice(0, 10)) : "?"} · {paidViaLabel(inv.paid_via).toLowerCase()}. Đối chiếu sao kê rồi sửa cho đúng.</small>
+      <label className="field"><span>Ngày tiền vào / ngày thu</span>
+        <input className="input" type="date" value={day} max={todayVN()} onChange={(e) => setDay(e.target.value)} /></label>
+      <label className="field"><span>Hình thức thu</span>
+        <Combo id="fix-via" value={via} options={[["ck_tay", "Chuyển khoản (đã đối chiếu)"], ["tien_mat", "Tiền mặt"]] as ["ck_tay" | "tien_mat", string][]} onChange={setVia} label="Hình thức thu" /></label>
+      <label className="field"><span>Số tiền thực thu (đ)</span>
+        <input className="input num" inputMode="decimal" value={amtStr} onChange={(e) => setAmtStr(e.target.value)} />
+        {amtChanged && amt != null ? <small className="muted">{amt > inv.amount ? "Tăng" : "Giảm"} {vnd(Math.abs(amt - inv.amount))} so với đang ghi.</small> : null}</label>
+      {amtChanged ? (
+        <label className="field"><span>Lý do điều chỉnh số tiền *</span>
+          <Combo id="fix-cat" value={cat} options={ADJ_CATS} onChange={setCat} placeholder="Chọn lý do" label="Lý do điều chỉnh" /></label>
+      ) : null}
+      <label className="field"><span>Lý do sửa *</span>
+        <input className="input" maxLength={200} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="VD: sao kê 30/11 khách chuyển 6.512.000" /></label>
+      <div className="row">
+        <button className="btn" disabled={busy || nothing} onClick={() => void save()}>{busy ? "Đang lưu…" : "Lưu phiếu thu"}</button>
+        <button type="button" className="btn ghost" disabled={busy} onClick={onCancel}>Huỷ</button>
+      </div>
+    </div>
   );
 }
 
