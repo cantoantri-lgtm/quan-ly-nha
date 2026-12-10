@@ -108,7 +108,7 @@ function Money({ v, neg }: { v: number; neg?: boolean }) {
 }
 
 type CFD = { building_id: string | null; building_name: string; room_id: string | null; room_code: string; user_key: string; user_name: string; tien_phong: number; phieu_thu: number; doanh_thu_dem: number; tien_coc: number; chi: number; thu: number; rong: number };
-type OccR = { building_id: string; building_name: string; room_id: string; room_code: string; floor: number | null; status: string; room_days: number; occupied_days: number };
+type OccR = { building_id: string; building_name: string; room_id: string; room_code: string; floor: number | null; status: string; room_days: number; occupied_days: number; list_price: number | null };
 const ROOM_ST: Record<string, string> = { dang_o: "Đang ở", trong: "Trống", dang_sua: "Đang sửa", giu_cho: "Giữ chỗ" };
 // Các cấp pivot dùng chung
 const D_TOA: Dim<{ building_id: string | null; building_name: string }> = { id: "toa", title: "Toà", key: (f) => f.building_id ?? "khong_toa", label: (f) => f.building_name };
@@ -120,6 +120,8 @@ const D_MGR: Dim<{ mgr_key: string; mgr_name: string }> = { id: "mgr", title: "Q
 // Phòng trong báo cáo thu chi: khoản không gắn phòng (thu khác, chi) gom vào "Không gắn phòng", xếp cuối
 const D_ROOM_C: Dim<CFD> = { id: "phong", title: "Phòng", key: (f) => f.room_id ?? "none", label: (f) => (f.room_id ? `P.${f.room_code}` : "Không gắn phòng") };
 const D_USER: Dim<CFD> = { id: "nguoi_thu", title: "Người thu", key: (f) => f.user_key, label: (f) => f.user_name };
+// Nhóm phòng cùng giá niêm yết (SQL 152): đếm số phòng, đang ở, trống theo từng mức giá
+const D_PRICE: Dim<OccR> = { id: "gia", title: "Giá thuê", key: (f) => (f.list_price == null ? "none" : String(Number(f.list_price)).padStart(12, "0")), label: (f) => (f.list_price == null ? "Chưa nhập giá" : vnd(Number(f.list_price))) };
 const D_ROOM: Dim<OccR> = { id: "phong", title: "Phòng", key: (f) => f.room_id, label: (f) => `P.${f.room_code} ${ROOM_ST[f.status] ?? f.status}` };
 const ABOVE_TOA = new Set(["mgr", "lead", "sale"]);
 
@@ -181,8 +183,8 @@ function OccTab({ from, to, group }: { from: string; to: string; group: Group })
   const map = useSaleMap(overlaps(group));
   const t = useMemo(() => { const s = oaZero(); (rows ?? []).forEach((r) => oaAdd(s, r)); return s; }, [rows]);
   const dims = useMemo(() => (
-    group === "quan_ly" ? [D_MGR, D_LEAD, D_SALE, D_TOA_S, D_ROOM] : group === "lead_sale" ? [D_LEAD, D_SALE, D_TOA_S, D_ROOM]
-      : group === "sale" ? [D_SALE, D_TOA_S, D_ROOM] : [D_TOA, D_ROOM]
+    group === "quan_ly" ? [D_MGR, D_LEAD, D_SALE, D_TOA_S, D_PRICE, D_ROOM] : group === "lead_sale" ? [D_LEAD, D_SALE, D_TOA_S, D_PRICE, D_ROOM]
+      : group === "sale" ? [D_SALE, D_TOA_S, D_PRICE, D_ROOM] : [D_TOA, D_PRICE, D_ROOM]
   ) as unknown as Dim<WithSale<OccR>>[], [group]);
   const facts = useMemo(() => (overlaps(group) ? (map ? withSales(rows ?? [], map) : []) : (rows ?? []) as WithSale<OccR>[]), [rows, map, group]);
   const waiting = overlaps(group) && rows !== null && map === null;
@@ -205,7 +207,7 @@ function OccTab({ from, to, group }: { from: string; to: string; group: Group })
               <td><span className="rpt-pc"><span className="rpt-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, per)}%` }} /></span><b className="num">{per}%</b></span></td></>;
           }} />
       ) : null}
-      <p className="muted small" style={{ margin: 0 }}>Bấm vào dòng có dấu ▸ để mở xuống toà, rồi từng phòng. Chỉ tính phòng thuê theo tháng. “Hôm nay” theo trạng thái phòng (Đang ở). “Trong kỳ” = số ngày phòng có hợp đồng chia tổng số ngày phòng, tính theo ngày bắt đầu và kết thúc hợp đồng; phòng “Đang ở” mà chưa nhập hợp đồng thì Trong kỳ = 0%.{many ? SALE_NOTE : ""}</p>
+      <p className="muted small" style={{ margin: 0 }}>Bấm vào dòng có dấu ▸ để mở xuống toà, rồi nhóm giá thuê (phòng cùng giá niêm yết), rồi từng phòng. Chỉ tính phòng thuê theo tháng. “Hôm nay” theo trạng thái phòng (Đang ở). “Trong kỳ” = số ngày phòng có hợp đồng chia tổng số ngày phòng, tính theo ngày bắt đầu và kết thúc hợp đồng; phòng “Đang ở” mà chưa nhập hợp đồng thì Trong kỳ = 0%.{many ? SALE_NOTE : ""}</p>
     </>
   );
 }

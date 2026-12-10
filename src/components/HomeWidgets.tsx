@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { friendlyError, supabase } from "../lib/supabase";
 import { addDaysISO, ddmmyyyy, mmyyyy, todayVN } from "../lib/dates";
@@ -139,20 +139,53 @@ export function ContractWidget() {
   );
 }
 
-type Occ = { building_id: string; building_name: string; status: string };
+type Occ = { building_id: string; building_name: string; status: string; room_code: string; list_price: number | null };
+type PriceGroup = { price: number | null; rooms: string[] };
+/** Phòng trống nhóm theo giá niêm yết (SQL 152), giá cao trước; phòng chưa nhập giá xếp cuối */
+function vacantByPrice(rows: Occ[], withBuilding: boolean): PriceGroup[] {
+  const m = new Map<string, PriceGroup>();
+  rows.filter((r) => r.status === "trong").forEach((r) => {
+    const k = r.list_price == null ? "none" : String(Number(r.list_price));
+    const g = m.get(k) ?? { price: r.list_price == null ? null : Number(r.list_price), rooms: [] };
+    g.rooms.push(withBuilding ? `${r.building_name.split(" · ")[0]} ${r.room_code}` : r.room_code);
+    m.set(k, g);
+  });
+  return [...m.values()].sort((a, b) => (b.price ?? -1) - (a.price ?? -1));
+}
+function VacantRow({ groups, cols }: { groups: PriceGroup[]; cols: number }) {
+  return (
+    <tr className="dt-sub"><td colSpan={cols}>
+      {groups.length ? (
+        <table className="dt-mini">
+          <thead><tr><th>Giá thuê</th><th>Phòng trống</th><th>Số phòng</th></tr></thead>
+          <tbody>{groups.map((g) => (
+            <tr key={g.price ?? "none"}><td className="num">{g.price == null ? "Chưa nhập giá" : vnd(g.price)}</td><td>{g.rooms.join(", ")}</td><td className="num"><b>{g.rooms.length}</b></td></tr>
+          ))}</tbody>
+          <tfoot><tr><td>Cộng</td><td /><td className="num">{groups.reduce((n, g) => n + g.rooms.length, 0)}</td></tr></tfoot>
+        </table>
+      ) : <span className="muted small">Không còn phòng trống.</span>}
+    </td></tr>
+  );
+}
 /** Lấp đầy hôm nay theo toà (phòng thuê tháng) */
 export function OccupancyWidget() {
   const t = todayVN();
   const { rows, err } = useRpcRows<Occ>("report_occupancy_rooms", { p_from: t, p_to: t });
   const g = useMemo(() => {
-    const m = new Map<string, { id: string; name: string; n: number; o: number; tr: number }>();
+    const m = new Map<string, { id: string; name: string; n: number; o: number; tr: number; rows: Occ[] }>();
     (rows ?? []).forEach((r) => {
-      const x = m.get(r.building_id) ?? { id: r.building_id, name: r.building_name, n: 0, o: 0, tr: 0 };
-      x.n++; if (r.status === "dang_o") x.o++; if (r.status === "trong") x.tr++;
+      const x = m.get(r.building_id) ?? { id: r.building_id, name: r.building_name, n: 0, o: 0, tr: 0, rows: [] };
+      x.n++; if (r.status === "dang_o") x.o++; if (r.status === "trong") x.tr++; x.rows.push(r);
       m.set(r.building_id, x);
     });
     return [...m.values()];
   }, [rows]);
+  // Bấm ▸ ở dòng toà (hoặc dòng Tổng cộng) để xem phòng trống nhóm theo giá
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const flip = (k: string) => setOpen((cur) => { const n = new Set(cur); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const caret = (k: string, label: string) => (
+    <button type="button" className="dt-exp" aria-expanded={open.has(k)} aria-label={`${open.has(k) ? "Thu gọn" : "Xem"} phòng trống ${label}`} onClick={() => flip(k)}>{open.has(k) ? "▾" : "▸"}</button>
+  );
   const T = g.reduce((s, x) => ({ n: s.n + x.n, o: s.o + x.o, tr: s.tr + x.tr }), { n: 0, o: 0, tr: 0 });
   return (
     <WidgetCard title="Lấp đầy hôm nay" sub={`${T.o}/${T.n} phòng đang ở · ${pct(T.o, T.n)}%`} icon={Icon.building} link="/bao-cao">
@@ -160,19 +193,22 @@ export function OccupancyWidget() {
         <div className="dt-wrap"><table className="dt cards">
           <thead><tr><th>Toà</th><th>Đang ở</th><th>Trống</th><th>Lấp đầy</th></tr></thead>
           <tbody>{g.map((x) => (
-            <tr key={x.id}>
-              <td data-label="Toà"><Link className="dt-link" to={`/toa/${x.id}`}>{x.name}</Link></td>
-              <td data-label="Đang ở" className="num">{x.o}/{x.n}</td>
-              <td data-label="Trống" className="num">{x.tr}</td>
-              <td data-label="Lấp đầy"><Bar v={pct(x.o, x.n)} /></td>
-            </tr>
+            <Fragment key={x.id}>
+              <tr>
+                <td data-label="Toà"><span className="dt-exp-wrap">{caret(x.id, x.name)}<Link className="dt-link" to={`/toa/${x.id}`}>{x.name}</Link></span></td>
+                <td data-label="Đang ở" className="num">{x.o}/{x.n}</td>
+                <td data-label="Trống" className="num">{x.tr}</td>
+                <td data-label="Lấp đầy"><Bar v={pct(x.o, x.n)} /></td>
+              </tr>
+              {open.has(x.id) ? <VacantRow groups={vacantByPrice(x.rows, false)} cols={4} /> : null}
+            </Fragment>
           ))}</tbody>
           {g.length > 1 ? <tfoot><tr className="tot">
-            <td>Tổng cộng</td>
+            <td><span className="dt-exp-wrap">{caret("all", "tất cả toà")}Tổng cộng</span></td>
             <td data-label="Đang ở" className="num">{T.o}/{T.n}</td>
             <td data-label="Trống" className="num">{T.tr}</td>
             <td data-label="Lấp đầy"><Bar v={pct(T.o, T.n)} /></td>
-          </tr></tfoot> : null}
+          </tr>{open.has("all") ? <VacantRow groups={vacantByPrice(rows ?? [], true)} cols={4} /> : null}</tfoot> : null}
         </table></div>
       </Body>
     </WidgetCard>

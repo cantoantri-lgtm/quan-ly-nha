@@ -236,3 +236,32 @@ a.mc-room:hover { border-color: var(--brand); }
 .ec-row small { display: block; font-size: 12px; }
 .ec-head { border-top: 0; font-size: 12px; color: var(--muted); font-weight: 600; padding-top: 0; }
 .ec-head > span:first-child { text-align: left; align-items: flex-start; }
+
+/* Lấp đầy hôm nay (trang chủ): nút ▸ mở phòng trống nhóm theo giá */
+.dt-exp-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.dt-exp { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 2px 4px; min-width: 24px; min-height: 24px; font-size: 13px; }
+.dt-exp:hover { color: var(--ink); }
+table.dt tr.dt-sub > td { background: var(--surface-2); padding: 8px 12px 12px 36px; }
+table.dt-mini { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.dt-mini th { text-align: left; color: var(--muted); font-weight: 600; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+table.dt-mini td { padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.dt-mini th:last-child, table.dt-mini td:last-child { text-align: right; width: 70px; }
+table.dt-mini th:first-child, table.dt-mini td:first-child { white-space: nowrap; width: 120px; }
+table.dt-mini tfoot td { font-weight: 700; border-bottom: 0; }
+@media (max-width: 719px) {
+  table.dt.cards tr.dt-sub { display: block; padding: 0; border-top: 0; }
+  table.dt.cards tr.dt-sub > td { display: block; padding: 8px 12px; text-align: left; }
+  table.dt.cards tr.dt-sub > td::before { content: none; }
+  /* bảng con giữ dạng bảng, không thành thẻ */
+  table.dt.cards table.dt-mini { display: table; width: 100%; }
+  table.dt.cards table.dt-mini thead { display: table-header-group; }
+  table.dt.cards table.dt-mini tbody { display: table-row-group; }
+  table.dt.cards table.dt-mini tfoot { display: table-footer-group; }
+  table.dt.cards table.dt-mini tr { display: table-row; width: auto; padding: 0; border: 0; }
+  table.dt.cards table.dt-mini th, table.dt.cards table.dt-mini td { display: table-cell; width: auto; padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+  table.dt.cards table.dt-mini td::before { content: none; }
+  table.dt.cards table.dt-mini th:last-child, table.dt.cards table.dt-mini td:last-child { text-align: right; }
+}
+table.dt table.dt-mini th { background: none; }
+table.dt tfoot table.dt-mini td { font-weight: 400; background: none; border-top: 0; padding: 4px 8px; }
+table.dt tfoot table.dt-mini tfoot td { font-weight: 700; }
