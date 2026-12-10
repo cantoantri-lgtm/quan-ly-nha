@@ -51,6 +51,32 @@ const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 :
 const Bar = ({ v }: { v: number }) => <span className="rpt-pc"><span className="rpt-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, v)}%` }} /></span><b className="num">{v}%</b></span>;
 
 /** Tiền nhà tháng này: phải thu, đã thu, còn lại theo toà (theo hoá đơn tháng) */
+/** Từng phòng còn nợ tiền nhà: quá hạn trước (lâu nhất trước), rồi chưa tới hạn (gần nhất trước) */
+function DebtRow({ rows, today, withBuilding, cols }: { rows: MCRow[]; today: string; withBuilding: boolean; cols: number }) {
+  const list = [...rows].sort((a, b) => (a.due_date ?? "9").localeCompare(b.due_date ?? "9"));
+  const days = (d: string) => Math.round((Date.parse(today) - Date.parse(d)) / 86400000);
+  return (
+    <tr className="dt-sub"><td colSpan={cols}>
+      <table className="dt-mini debt">
+        <thead><tr><th>Phòng</th><th>Khách</th><th>Hạn thu</th><th>Tình trạng</th><th>Số tiền</th></tr></thead>
+        <tbody>{list.map((r) => {
+          const late = !!r.due_date && r.due_date < today;
+          return (
+            <tr key={r.invoice_id ?? r.room_id}>
+              <td>{withBuilding ? `${r.building_code} ` : ""}{r.room_code}</td>
+              <td>{r.tenant_name ?? "—"}</td>
+              <td>{r.due_date ? `${r.due_date.slice(8, 10)}/${r.due_date.slice(5, 7)}` : "—"}</td>
+              <td style={late ? { color: "var(--late)" } : undefined}>{late ? `Quá hạn ${days(r.due_date!)} ngày` : r.due_date === today ? "Hạn hôm nay" : "Chưa tới hạn"}</td>
+              <td className="num"><b>{vnd(Number(r.invoice_amount ?? 0))}</b></td>
+            </tr>
+          );
+        })}</tbody>
+        <tfoot><tr><td>Cộng</td><td>{list.length} phòng</td><td /><td /><td className="num">{vnd(list.reduce((t, r) => t + Number(r.invoice_amount ?? 0), 0))}</td></tr></tfoot>
+      </table>
+    </td></tr>
+  );
+}
+
 export function RentWidget() {
   const { rows, err } = useMC();
   const today = todayVN();
@@ -63,10 +89,16 @@ export function RentWidget() {
     const late = lateRows.reduce((t, r) => t + Number(r.invoice_amount ?? 0), 0);
     const notYet = open.reduce((t, r) => t + Number(r.invoice_amount ?? 0), 0) - late;
     const soonDates = open.filter((r) => !(r.due_date && r.due_date < today)).map((r) => r.due_date ?? "");
-    return { id: b.id, code: b.code, due, got, n: b.count.chua_thu, late, notYet, nLate: lateRows.length, soonDates };
+    return { id: b.id, code: b.code, due, got, n: b.count.chua_thu, late, notYet, nLate: lateRows.length, soonDates, open };
   }), [rows, today]);
   const T = g.reduce((t, x) => ({ due: t.due + x.due, got: t.got + x.got, n: t.n + x.n, late: t.late + x.late, notYet: t.notYet + x.notYet, nLate: t.nLate + x.nLate, soonDates: [...t.soonDates, ...x.soonDates] }),
     { due: 0, got: 0, n: 0, late: 0, notYet: 0, nLate: 0, soonDates: [] as string[] });
+  // Bấm ▸ ở dòng toà (hoặc Tổng cộng) để xem từng phòng còn nợ
+  const [exp, setExp] = useState<Set<string>>(new Set());
+  const flip = (k: string) => setExp((cur) => { const n = new Set(cur); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const caret = (k: string, label: string, on: boolean) => on ? (
+    <button type="button" className="dt-exp" aria-expanded={exp.has(k)} aria-label={`${exp.has(k) ? "Thu gọn" : "Xem"} phòng còn nợ ${label}`} onClick={() => flip(k)}>{exp.has(k) ? "▾" : "▸"}</button>
+  ) : <span className="dt-exp" aria-hidden="true" />;
   // Nợ chưa tới hạn: số phòng và ngày hạn thu (dd/mm), nhiều ngày thì liệt kê tăng dần
   const soonCell = (v: number, dates: string[]) => {
     const ds = [...new Set(dates.filter(Boolean))].sort();
@@ -81,8 +113,9 @@ export function RentWidget() {
         <div className="dt-wrap"><table className="dt cards">
           <thead><tr><th>Toà</th><th>Phải thu</th><th>Đã thu</th><th>Còn lại</th><th>Nợ quá hạn</th><th>Nợ chưa tới hạn</th><th>Tỉ lệ</th></tr></thead>
           <tbody>{g.map((x) => (
-            <tr key={x.id}>
-              <td data-label="Toà"><Link className="dt-link" to={`/toa/${x.id}/hoa-don`}>{x.code}</Link>{x.n ? <div className="t2">{x.n} phòng chưa thu</div> : null}</td>
+            <Fragment key={x.id}>
+            <tr>
+              <td data-label="Toà"><span className="dt-exp-wrap">{caret(x.id, x.code, x.open.length > 0)}<span><Link className="dt-link" to={`/toa/${x.id}/hoa-don`}>{x.code}</Link>{x.n ? <div className="t2">{x.n} phòng chưa thu</div> : null}</span></span></td>
               <td data-label="Phải thu" className="num">{vnd(x.due)}</td>
               <td data-label="Đã thu" className="num">{vnd(x.got)}</td>
               <td data-label="Còn lại" className="num"><b>{vnd(x.due - x.got)}</b></td>
@@ -90,16 +123,18 @@ export function RentWidget() {
               {soonCell(x.notYet, x.soonDates)}
               <td data-label="Tỉ lệ"><Bar v={pct(x.got, x.due)} /></td>
             </tr>
+            {exp.has(x.id) ? <DebtRow rows={x.open} today={today} withBuilding={false} cols={7} /> : null}
+            </Fragment>
           ))}</tbody>
           {g.length > 1 ? <tfoot><tr className="tot">
-            <td>Tổng cộng{T.n ? <div className="t2">{T.n} phòng chưa thu</div> : null}</td>
+            <td><span className="dt-exp-wrap">{caret("all", "tất cả toà", g.some((x) => x.open.length > 0))}<span>Tổng cộng{T.n ? <div className="t2">{T.n} phòng chưa thu</div> : null}</span></span></td>
             <td data-label="Phải thu" className="num">{vnd(T.due)}</td>
             <td data-label="Đã thu" className="num">{vnd(T.got)}</td>
             <td data-label="Còn lại" className="num">{vnd(T.due - T.got)}</td>
             {lateCell(T.late, T.nLate)}
             {soonCell(T.notYet, T.soonDates)}
             <td data-label="Tỉ lệ"><Bar v={pct(T.got, T.due)} /></td>
-          </tr></tfoot> : null}
+          </tr>{exp.has("all") ? <DebtRow rows={g.flatMap((x) => x.open)} today={today} withBuilding cols={7} /> : null}</tfoot> : null}
         </table></div>
       </Body>
     </WidgetCard>

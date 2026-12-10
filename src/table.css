@@ -265,3 +265,6 @@ table.dt-mini tfoot td { font-weight: 700; border-bottom: 0; }
 table.dt table.dt-mini th { background: none; }
 table.dt tfoot table.dt-mini td { font-weight: 400; background: none; border-top: 0; padding: 4px 8px; }
 table.dt tfoot table.dt-mini tfoot td { font-weight: 700; }
+table.dt-mini.debt th:first-child, table.dt-mini.debt td:first-child { width: auto; }
+table.dt-mini.debt th:last-child, table.dt-mini.debt td:last-child { width: 120px; }
+span.dt-exp { display: inline-block; }
