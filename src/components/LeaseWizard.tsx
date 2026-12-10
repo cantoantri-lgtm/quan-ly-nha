@@ -158,9 +158,11 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
       const miss = ID_PHOTOS[x.idType].filter((p) => p.required && !x.photos[p.label]);
       if (miss.length) return `${who} (${nm}): cần ảnh ${doc} – ${miss.map((p) => p.text.toLowerCase()).join(", ")}.`;
     }
-    if (!saved && makeAcc) {
-      const rep = people.find((x) => x.key === repKey) ?? people[0];
-      if (!/^0\d{9}$/.test(normPhone(rep.phone))) return `Khách đại diện ${rep.name.trim()}: cần số điện thoại 10 số để tạo tài khoản app. Khách ở ngắn hạn không cần tài khoản: bỏ tích "Tạo tài khoản app".`;
+    // Số điện thoại không bắt buộc (anh Trí chốt 10/12/2026): để trống thì bỏ qua tạo tài khoản app, không báo lỗi
+    const repP = people.find((x) => x.key === repKey) ?? people[0];
+    if (!saved && makeAcc && repP && normPhone(repP.phone)) {
+      const rep = repP;
+      if (!/^0\d{9}$/.test(normPhone(rep.phone))) return `Khách đại diện ${rep.name.trim()}: số điện thoại cần 10 số, bắt đầu bằng 0 (hoặc để trống nếu khách không dùng app).`;
       const accBad = accountIdError(rep.idType, normId(rep.idType, rep.idNo)); if (accBad) return `Khách đại diện ${rep.name.trim()}: ${accBad}.`;
       if (accPw.length < 6) return "Mật khẩu tạm cần ít nhất 6 ký tự.";
     }
@@ -218,6 +220,10 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
       if (D.files.has(f)) continue;
       try { await uploadFile({ kind: "hop_dong", buildingId: bid, contractId: id }, f); D.files.add(f); }
       catch (e2) { return stop(`Chưa tải được file hợp đồng ${f.name}: ${friendlyError(e2)}. Bấm Lưu để thử lại.`); }
+    }
+    if (!saved && makeAcc && !D.acc && !normPhone(rep.phone)) {
+      toast("Khách đại diện chưa có số điện thoại nên chưa tạo tài khoản app. Khi có số, tạo ở mục Tài khoản khách.");
+      D.acc = true;
     }
     if (!saved && makeAcc && !D.acc) {
       const p = normPhone(rep.phone);
@@ -353,7 +359,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
                     </label>
                   ) : null}
                   <label className="field"><span>Họ tên *</span><input className="input" value={x.name} onChange={(e) => setPerson(x.key, { name: e.target.value })} /></label>
-                  <label className="field"><span>Số điện thoại{!saved && x.key === repKey && makeAcc ? " * (đăng nhập app)" : " (không bắt buộc)"}</span><input className="input" inputMode="tel" value={x.phone} onChange={(e) => setPerson(x.key, { phone: e.target.value })} /></label>
+                  <label className="field"><span>Số điện thoại (không bắt buộc){!saved && x.key === repKey && makeAcc ? ", có số thì tạo tài khoản app" : ""}</span><input className="input" inputMode="tel" value={x.phone} onChange={(e) => setPerson(x.key, { phone: e.target.value })} /></label>
                   <label className="field"><span>Giấy tờ</span>
                     <Combo value={x.idType} options={ID_TYPES} label={`Giấy tờ người ở ${i + 1}`} onChange={(k) => setPerson(x.key, { idType: k, idNo: "", photos: {} })} /></label>
                   <div className="row" style={{ alignItems: "flex-start" }}>
@@ -379,7 +385,7 @@ export default function LeaseWizard({ building, room, contractId, onClose, onDon
                 <>
                   <label className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
                     <input type="checkbox" checked={makeAcc} onChange={(e) => setMakeAcc(e.target.checked)} style={{ marginTop: 4 }} />
-                    <span className="small">Tạo tài khoản app cho khách đại diện (đăng nhập bằng SĐT, nhận phiếu thu, xem hoá đơn, gửi phản ánh). Khách ở ngắn hạn: bỏ tích, không cần số điện thoại.</span>
+                    <span className="small">Tạo tài khoản app cho khách đại diện nếu có số điện thoại (đăng nhập bằng SĐT, nhận phiếu thu, xem hoá đơn, gửi phản ánh). Không có số điện thoại thì app bỏ qua bước này.</span>
                   </label>
                   {makeAcc ? (
                     <label className="field"><span>Mật khẩu tạm cho khách</span>
