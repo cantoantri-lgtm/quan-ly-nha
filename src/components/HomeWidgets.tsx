@@ -53,24 +53,34 @@ const Bar = ({ v }: { v: number }) => <span className="rpt-pc"><span className="
 /** Tiền nhà tháng này: phải thu, đã thu, còn lại theo toà (theo hoá đơn tháng) */
 export function RentWidget() {
   const { rows, err } = useMC();
+  const today = todayVN();
+  // Nợ chưa thu tách theo hạn thu của từng hoá đơn: quá hạn (hạn < hôm nay) và chưa tới hạn (hạn từ hôm nay trở đi)
   const g = useMemo(() => groupByBuilding(rows ?? []).map((b) => {
     const due = b.rows.reduce((t, r) => t + (r.invoice_id ? Number(r.invoice_amount ?? 0) : 0), 0);
     const got = b.rows.reduce((t, r) => t + (r.invoice_status === "da_thu" ? Number(r.invoice_amount ?? 0) : 0), 0);
-    return { id: b.id, code: b.code, due, got, n: b.count.chua_thu };
-  }), [rows]);
-  const T = g.reduce((t, x) => ({ due: t.due + x.due, got: t.got + x.got, n: t.n + x.n }), { due: 0, got: 0, n: 0 });
+    const open = b.rows.filter((r) => r.invoice_id && r.invoice_status === "chua_thu");
+    const lateRows = open.filter((r) => r.due_date && r.due_date < today);
+    const late = lateRows.reduce((t, r) => t + Number(r.invoice_amount ?? 0), 0);
+    const notYet = open.reduce((t, r) => t + Number(r.invoice_amount ?? 0), 0) - late;
+    return { id: b.id, code: b.code, due, got, n: b.count.chua_thu, late, notYet, nLate: lateRows.length };
+  }), [rows, today]);
+  const T = g.reduce((t, x) => ({ due: t.due + x.due, got: t.got + x.got, n: t.n + x.n, late: t.late + x.late, notYet: t.notYet + x.notYet, nLate: t.nLate + x.nLate }),
+    { due: 0, got: 0, n: 0, late: 0, notYet: 0, nLate: 0 });
+  const lateCell = (v: number, n: number) => <td data-label="Nợ quá hạn" className="num" style={v ? { color: "var(--late)" } : undefined}><b>{vnd(v)}</b>{n ? <div className="t2">{n} phòng</div> : null}</td>;
   const rp = rows?.[0]?.rent_period;
   return (
-    <WidgetCard title="Tiền nhà tháng này" sub={`Hoá đơn tháng ${rp ? mmyyyy(rp) : ""}: đã thu ${vnd(T.got)} / ${vnd(T.due)}`} icon={Icon.money} link="/bao-cao?tab=chot_thang">
+    <WidgetCard title="Tiền nhà tháng này" sub={`Hoá đơn tháng ${rp ? mmyyyy(rp) : ""}: đã thu ${vnd(T.got)} / ${vnd(T.due)}${T.late ? ` · quá hạn ${vnd(T.late)}` : ""}`} icon={Icon.money} link="/bao-cao?tab=chot_thang">
       <Body rows={rows} err={err} empty="Chưa có hoá đơn tháng này">
         <div className="dt-wrap"><table className="dt cards">
-          <thead><tr><th>Toà</th><th>Phải thu</th><th>Đã thu</th><th>Còn lại</th><th>Tỉ lệ</th></tr></thead>
+          <thead><tr><th>Toà</th><th>Phải thu</th><th>Đã thu</th><th>Còn lại</th><th>Nợ quá hạn</th><th>Nợ chưa tới hạn</th><th>Tỉ lệ</th></tr></thead>
           <tbody>{g.map((x) => (
             <tr key={x.id}>
               <td data-label="Toà"><Link className="dt-link" to={`/toa/${x.id}/hoa-don`}>{x.code}</Link>{x.n ? <div className="t2">{x.n} phòng chưa thu</div> : null}</td>
               <td data-label="Phải thu" className="num">{vnd(x.due)}</td>
               <td data-label="Đã thu" className="num">{vnd(x.got)}</td>
               <td data-label="Còn lại" className="num"><b>{vnd(x.due - x.got)}</b></td>
+              {lateCell(x.late, x.nLate)}
+              <td data-label="Nợ chưa tới hạn" className="num">{vnd(x.notYet)}</td>
               <td data-label="Tỉ lệ"><Bar v={pct(x.got, x.due)} /></td>
             </tr>
           ))}</tbody>
@@ -79,6 +89,8 @@ export function RentWidget() {
             <td data-label="Phải thu" className="num">{vnd(T.due)}</td>
             <td data-label="Đã thu" className="num">{vnd(T.got)}</td>
             <td data-label="Còn lại" className="num">{vnd(T.due - T.got)}</td>
+            {lateCell(T.late, T.nLate)}
+            <td data-label="Nợ chưa tới hạn" className="num">{vnd(T.notYet)}</td>
             <td data-label="Tỉ lệ"><Bar v={pct(T.got, T.due)} /></td>
           </tr></tfoot> : null}
         </table></div>
