@@ -40,6 +40,7 @@ import Tenants, { TenantDetail } from "./pages/Tenants";
 import Contracts from "./pages/Contracts";
 import Attendance from "./pages/Attendance";
 import OtaBookings from "./pages/OtaBookings";
+import Stays from "./pages/Stays";
 import Invoices from "./pages/Invoices";
 import PayPage from "./pages/PayPage";
 import Roster from "./pages/Roster";
@@ -171,6 +172,8 @@ export default function App() {
         <Route path="viec" element={<Tasks />} />
         <Route path="cham-cong" element={<Attendance />} />
         <Route path="dat-phong-ota" element={<OtaBookings />} />
+        <Route path="luu-tru" element={<Stays />} />
+        <Route path="luu-tru/:bid" element={<Stays />} />
         <Route element={<AssignerOnly />}>
           <Route path="viec/moi" element={<TaskForm />} />
           <Route path="viec/giong-noi" element={<VoiceTask />} />

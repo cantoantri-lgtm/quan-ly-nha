@@ -48,7 +48,7 @@ type Ctx = {
   isPermSuper: boolean;
 };
 
-export type PermFeature = "so_do" | "luong" | "ho_so_ns" | "tai_khoan" | "bao_cao" | "bao_cao_ai" | "hd_gtgt" | "tk_nhan_tien" | "website" | "luong_duyet" | "cham_cong" | "dat_phong_ota" | "phong_tro";
+export type PermFeature = "so_do" | "luong" | "ho_so_ns" | "tai_khoan" | "bao_cao" | "bao_cao_ai" | "hd_gtgt" | "tk_nhan_tien" | "website" | "luong_duyet" | "cham_cong" | "dat_phong_ota" | "phong_tro" | "luu_tru";
 type MyPerms = { group: string | null; group_name?: string | null; perms: Record<string, number>; editor: boolean; super: boolean };
 const NO_PERMS: MyPerms = { group: null, group_name: null, perms: {}, editor: false, super: false };
 

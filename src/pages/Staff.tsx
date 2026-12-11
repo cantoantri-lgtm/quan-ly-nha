@@ -5,7 +5,7 @@ import { ROLE_LABEL, type Profile, type Role } from "../lib/labels";
 import { Avatar, copyText, Empty, Sheet, TopBar, tempPassword } from "../components/ui";
 import { exportStaff, StaffRecordsPanel, useStaffRecs } from "./StaffRecords";
 
-type Member = { building_id: string; user_id: string };
+type Member = { building_id: string; user_id: string; ho_tro?: boolean };
 const APP_URL = typeof window !== "undefined" ? window.location.origin : "";
 
 function credText(name: string, phone: string, pw: string) {
@@ -32,7 +32,7 @@ export default function Staff() {
 
   const loadMembers = useCallback(async () => {
     if (!canAccounts) return;
-    const { data } = await supabase.from("building_members").select("building_id,user_id");
+    const { data } = await supabase.from("building_members").select("building_id,user_id,ho_tro");
     setMembers(data ?? []);
   }, [canAccounts]);
   useEffect(() => { loadMembers(); reloadBase(); }, [loadMembers]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -204,6 +204,8 @@ function EditSheet({ person, members, onClose, onChanged, onCred }: {
   const [name, setName] = useState(person.full_name);
   const [role, setRole] = useState<Role>(person.role);
   const [bIds, setBIds] = useState<string[]>(members.filter((m) => m.user_id === person.id).map((m) => m.building_id));
+  // Admin hỗ trợ sale (SQL 153): làm như sale ở các toà được gán, không tính doanh số
+  const [hoTro, setHoTro] = useState(members.some((m) => m.user_id === person.id && m.ho_tro));
   const [phone, setPhone] = useState(person.phone ?? "");
   const [leave, setLeave] = useState(person.annual_leave_days == null ? "" : String(Number(person.annual_leave_days)).replace(".", ","));
   const [busy, setBusy] = useState(false);
@@ -225,11 +227,15 @@ function EditSheet({ person, members, onClose, onChanged, onCred }: {
       const add = want.filter((b) => !before.includes(b));
       const del = before.filter((b) => !want.includes(b));
       if (add.length) {
-        const { error } = await supabase.from("building_members").insert(add.map((b) => ({ building_id: b, user_id: person.id })));
+        const { error } = await supabase.from("building_members").insert(add.map((b) => ({ building_id: b, user_id: person.id, ho_tro: hoTro })));
         if (error) throw new Error(friendlyError(error));
       }
       if (del.length) {
         const { error } = await supabase.from("building_members").delete().eq("user_id", person.id).in("building_id", del);
+        if (error) throw new Error(friendlyError(error));
+      }
+      if (want.length && members.some((m) => m.user_id === person.id && want.includes(m.building_id) && !!m.ho_tro !== hoTro)) {
+        const { error } = await supabase.from("building_members").update({ ho_tro: hoTro }).eq("user_id", person.id);
         if (error) throw new Error(friendlyError(error));
       }
       const p = normPhone(phone);
@@ -287,6 +293,12 @@ function EditSheet({ person, members, onClose, onChanged, onCred }: {
             <span className="muted small">ngày · để trống nếu chưa có</span>
           </div></label>
         {role !== "quan_ly" && role !== "cong_tac_vien" ? (<div className="field"><span>Làm ở toà nào</span><BuildingChecks value={bIds} onChange={setBIds} /></div>) : null}
+        {role !== "quan_ly" && role !== "cong_tac_vien" && bIds.length ? (
+          <label className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
+            <input type="checkbox" checked={hoTro} onChange={(e) => setHoTro(e.target.checked)} style={{ marginTop: 4 }} />
+            <span className="small">Admin hỗ trợ sale ở các toà trên: làm được mọi việc như sale (khách tháng và khách lưu trú qua ngày), không tính doanh số.</span>
+          </label>
+        ) : null}
         {err ? <div className="error-box" role="alert">{err}</div> : null}
         <button className="btn block" disabled={busy}>{busy ? "Đang lưu…" : "Lưu"}</button>
         <div className="row">

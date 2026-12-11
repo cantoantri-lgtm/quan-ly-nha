@@ -207,6 +207,7 @@ export function useMenuGroups(): { title: string; menu: string; items: AppItem[]
       { to: "/phong-trong", label: "Phòng trống", icon: Icon.building },
       { to: "/lich-xem-phong", label: "Lịch hẹn xem phòng", icon: Icon.tasks },
       ...(can("dat_phong_ota") ? [{ to: "/dat-phong-ota", label: "Đặt phòng OTA", icon: Icon.building }] : []),
+      ...(can("luu_tru") ? [{ to: "/luu-tru", label: "Khách lưu trú qua ngày", icon: Icon.building }] : []),
       { to: "/phong", label: "Website phòng trống", icon: Icon.map },
       { to: "/thu-chi-toa", label: "Thu & chi toà nhà", icon: Icon.money },
       ...(can("tk_nhan_tien") ? [{ to: "/tai-khoan-nhan-tien", label: "Tài khoản nhận tiền", icon: Icon.money }] : []),
