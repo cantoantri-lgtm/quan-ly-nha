@@ -6,6 +6,7 @@ import { ddmm, todayVN, type DateRange } from "../lib/dates";
 import { naturalCompare, paidViaLabel, parseMoney, vnd } from "../lib/money";
 import { Combo, Empty, Sheet, TopBar, copyText } from "../components/ui";
 import PayQR from "../components/PayQR";
+import { invoiceItems, type VatLine } from "../lib/vatTemplate";
 import { buildingBank, NO_BANK_MSG, type PaySettings } from "../lib/vietqr";
 import "../files.css";
 import "../table.css";
@@ -250,7 +251,9 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
           </div>
         ) : null}
         {inv.note ? <p className="muted small" style={{ margin: 0 }}>{inv.note}</p> : null}
-        {inv.lines?.length ? <InvoiceLines lines={inv.lines} /> : null}
+        {inv.lines?.length ? (inv.status === "da_thu"
+          ? <PaidLines lines={inv.lines} amount={Number(inv.amount)} room={room(inv)} period={inv.period} />
+          : <InvoiceLines lines={inv.lines} />) : null}
 
         {inv.status !== "da_thu" ? (
           bank ? (
@@ -431,6 +434,22 @@ function EditLines({ inv, onCancel, onSaved }: { inv: Invoice; onCancel: () => v
 }
 
 /** Bảng các dòng hoá đơn: giá đã gồm thuế, tách tiền trước thuế và thuế GTGT theo từng dòng */
+/** Phiếu đã thu: chỉ hiện số tiền thực thu theo từng nhóm khoản (đã trừ điều chỉnh, giống dòng trên hoá đơn GTGT),
+ *  không hiện tiền app tự tính, trước thuế, GTGT (anh Trí chốt 11/12/2026). */
+function PaidLines({ lines, amount, room: code, period }: { lines: InvLine[]; amount: number; room: string; period: string | null }) {
+  const items = invoiceItems({ collected_at: "", period, room_code: code, building_address: null, tenant_name: "", phone: null, id_number: null, id_type: null, id_address: null,
+    amount, content: "", lines: lines as unknown as VatLine[], paid_via: null }).filter((it) => it.gross > 0);
+  return (
+    <div className="dt-wrap">
+      <table className="dt inv-lines">
+        <thead><tr><th>Khoản đã thu</th><th className="r">Số tiền</th></tr></thead>
+        <tbody>{items.map((it, i) => <tr key={i}><td>{it.name}</td><td className="r num"><b>{vnd(it.gross)}</b></td></tr>)}</tbody>
+        <tfoot><tr><td>Cộng</td><td className="r num"><b>{vnd(amount)}</b></td></tr></tfoot>
+      </table>
+    </div>
+  );
+}
+
 export function InvoiceLines({ lines }: { lines: InvLine[] }) {
   const pre = lines.reduce((t, l) => t + Number(l.pre), 0), vat = lines.reduce((t, l) => t + Number(l.vat), 0), all = lines.reduce((t, l) => t + Number(l.amount), 0);
   return (
