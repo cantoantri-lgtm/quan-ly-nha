@@ -13,13 +13,14 @@ import "../biz.css";
 import Pivot, { withSales, type Dim, type SaleMap, type WithSale } from "../components/Pivot";
 import "../reports.css";
 
-type Tab = "chot_thang" | "thu_chi" | "lap_day" | "phan_anh" | "loi_nhuan" | "so_thu_chi" | "chi_phi" | "doi_soat";
-type Group = "toa" | "nhan_vien" | "lead" | "sale" | "lead_sale" | "quan_ly";
+type Tab = "chot_thang" | "thu_chi" | "lap_day" | "luu_tru" | "phan_anh" | "loi_nhuan" | "so_thu_chi" | "chi_phi" | "doi_soat";
+type Group = "toa" | "nhan_vien" | "lead" | "sale" | "lead_sale" | "quan_ly" | "kenh";
 type G = { k: Group; t: string };
 // Quy tắc mở xuống (anh Trí chốt 10/12/2026): Quản lý › Leader sale › Sale › Toà nhà › Phòng trọ. Chọn cấp nào thì bắt đầu từ cấp đó.
 // Quản lý = Trưởng phòng Kinh doanh (Sơ đồ công ty); Sale = nhân viên KD phụ trách toà; Leader sale = trưởng nhóm của sale đó.
 const CASH_GROUPS: G[] = [{ k: "quan_ly", t: "Quản lý" }, { k: "lead_sale", t: "Leader sale" }, { k: "sale", t: "Sale" }, { k: "toa", t: "Toà nhà" }, { k: "nhan_vien", t: "Người thu tiền" }];
 const OCC_GROUPS: G[] = [{ k: "quan_ly", t: "Quản lý" }, { k: "lead_sale", t: "Leader sale" }, { k: "sale", t: "Sale" }, { k: "toa", t: "Toà nhà" }];
+const STAY_GROUPS: G[] = [...OCC_GROUPS, { k: "kenh", t: "Kênh bán" }];
 const FB_GROUPS: G[] = [{ k: "toa", t: "Toà nhà" }, { k: "nhan_vien", t: "Nhân viên" }, { k: "lead", t: "Lead Sale" }];
 const SALE_NOTE = " Quản lý = Trưởng phòng Kinh doanh trong Sơ đồ công ty. Sale = nhân viên phòng Kinh doanh được gán phụ trách toà (Quản trị → Nhân sự); Leader sale = Trưởng nhóm của sale đó trong Sơ đồ công ty. Toà có nhiều sale thì số liệu toà tính cho mỗi người, nên dòng Cộng lấy theo toà.";
 const overlaps = (k: Group) => k === "sale" || k === "lead_sale" || k === "quan_ly";   // toà nhiều sale → tính cho mỗi người
@@ -40,11 +41,11 @@ export default function Reports() {
   const [from, setFrom] = useState(() => monthStart(todayVN()));
   const [to, setTo] = useState(() => todayVN());
   const [groups, setGroups] = useState<Partial<Record<Tab, Group>>>({});
-  const list = tab === "thu_chi" ? CASH_GROUPS : tab === "lap_day" ? OCC_GROUPS : tab === "phan_anh" ? FB_GROUPS : [];
-  const group: Group = groups[tab] ?? (tab === "thu_chi" || tab === "lap_day" ? "quan_ly" : "toa");
+  const list = tab === "thu_chi" ? CASH_GROUPS : tab === "lap_day" ? OCC_GROUPS : tab === "luu_tru" ? STAY_GROUPS : tab === "phan_anh" ? FB_GROUPS : [];
+  const group: Group = groups[tab] ?? (tab === "thu_chi" || tab === "lap_day" || tab === "luu_tru" ? "quan_ly" : "toa");
   const setGroup = (g: Group) => setGroups((cur) => ({ ...cur, [tab]: g }));
   const tabs: { k: Tab; t: string }[] = [
-    { k: "thu_chi", t: "Thu chi" }, { k: "chot_thang", t: "Chốt tháng" }, { k: "lap_day", t: "Lấp đầy" }, ...(isLeadUp ? [{ k: "phan_anh" as Tab, t: "Phản ánh" }] : []),
+    { k: "thu_chi", t: "Thu chi" }, { k: "chot_thang", t: "Chốt tháng" }, { k: "lap_day", t: "Lấp đầy" }, { k: "luu_tru", t: "Lưu trú qua ngày" }, ...(isLeadUp ? [{ k: "phan_anh" as Tab, t: "Phản ánh" }] : []),
     ...(fin ? [{ k: "loi_nhuan" as Tab, t: "Lợi nhuận" }, { k: "so_thu_chi" as Tab, t: "Sổ thu chi toà" }, { k: "chi_phi" as Tab, t: "Chi phí & thuê nhà" }, { k: "doi_soat" as Tab, t: "Đối soát" }] : []),
   ];
   const range = tab !== "chi_phi" && tab !== "chot_thang";
@@ -63,12 +64,13 @@ export default function Reports() {
         ) : null}
         {list.length ? (
           <div className="chips" role="group" aria-label="Nhóm theo">
-            {list.map((g) => <button key={g.k} className="chip" aria-pressed={group === g.k} onClick={() => setGroup(g.k)}>Theo {g.k === "toa" || g.k === "nhan_vien" || g.k === "quan_ly" ? g.t.toLowerCase() : g.t}</button>)}
+            {list.map((g) => <button key={g.k} className="chip" aria-pressed={group === g.k} onClick={() => setGroup(g.k)}>Theo {g.k === "toa" || g.k === "nhan_vien" || g.k === "quan_ly" || g.k === "kenh" ? g.t.toLowerCase() : g.t}</button>)}
           </div>
         ) : null}
         {tab === "thu_chi" ? <CashTab from={from} to={to} group={group} isManager={fin} /> : null}
         {tab === "chot_thang" ? <MonthCloseTab /> : null}
         {tab === "lap_day" ? <OccTab from={from} to={to} group={group} /> : null}
+        {tab === "luu_tru" ? <StayTab from={from} to={to} group={group} /> : null}
         {tab === "phan_anh" && isLeadUp ? <FbTab from={from} to={to} group={group} /> : null}
         {tab === "loi_nhuan" && fin ? <ProfitTab from={from} to={to} /> : null}
         {tab === "so_thu_chi" && fin ? <LedgerTab from={from} to={to} /> : null}
@@ -208,6 +210,57 @@ function OccTab({ from, to, group }: { from: string; to: string; group: Group })
           }} />
       ) : null}
       <p className="muted small" style={{ margin: 0 }}>Bấm vào dòng có dấu ▸ để mở xuống toà, rồi nhóm giá thuê (phòng cùng giá niêm yết), rồi từng phòng. Chỉ tính phòng thuê theo tháng. “Hôm nay” theo trạng thái phòng (Đang ở). “Trong kỳ” = số ngày phòng có hợp đồng chia tổng số ngày phòng, tính theo ngày bắt đầu và kết thúc hợp đồng; phòng “Đang ở” mà chưa nhập hợp đồng thì Trong kỳ = 0%.{many ? SALE_NOTE : ""}</p>
+    </>
+  );
+}
+
+/* ---------- Lưu trú qua ngày (SQL 155): công suất, ADR, RevPAR, doanh thu theo kênh ---------- */
+type SK = { building_id: string; building_name: string; room_id: string | null; room_code: string; source: string | null; avail_nights: number; sold_nights: number; revenue: number; commission: number };
+const SRC_NAME: Record<string, string> = { truc_tiep: "Khách trực tiếp", booking: "Booking.com", agoda: "Agoda", trip: "Trip.com", khac: "Khác" };
+const D_SRC: Dim<SK> = { id: "kenh", title: "Kênh", key: (f) => f.source ?? "none", label: (f) => SRC_NAME[f.source ?? ""] ?? "Khác" };
+const D_ROOM_S: Dim<SK> = { id: "phong", title: "Phòng", key: (f) => f.room_id ?? "none", label: (f) => (f.room_id ? `P.${f.room_code}` : "Chưa xếp phòng") };
+type SA = { b: Set<string>; av: number; sold: number; rev: number; com: number };
+const saZero = (): SA => ({ b: new Set(), av: 0, sold: 0, rev: 0, com: 0 });
+const saAdd = (a: SA, f: SK) => { a.b.add(f.building_id); a.av += n0(f.avail_nights); a.sold += n0(f.sold_nights); a.rev += n0(f.revenue); a.com += n0(f.commission); };
+const div0 = (a: number, b: number) => (b > 0 ? Math.round(a / b) : 0);
+
+function StayTab({ from, to, group }: { from: string; to: string; group: Group }) {
+  const { rows, err } = useRpc<SK>("report_stay_kpi", { p_from: from, p_to: to });
+  const byCh = group === "kenh";
+  const map = useSaleMap(overlaps(group));
+  const base = useMemo(() => (byCh ? (rows ?? []).filter((r) => r.source) : rows ?? []), [rows, byCh]);
+  const t = useMemo(() => { const s = saZero(); (rows ?? []).forEach((r) => saAdd(s, r)); return s; }, [rows]);
+  const dims = useMemo(() => (
+    group === "quan_ly" ? [D_MGR, D_LEAD, D_SALE, D_TOA_S, D_ROOM_S] : group === "lead_sale" ? [D_LEAD, D_SALE, D_TOA_S, D_ROOM_S]
+      : group === "sale" ? [D_SALE, D_TOA_S, D_ROOM_S] : byCh ? [D_SRC, D_TOA_S, D_ROOM_S] : [D_TOA, D_ROOM_S]
+  ) as unknown as Dim<WithSale<SK>>[], [group, byCh]);
+  const facts = useMemo(() => (overlaps(group) ? (map ? withSales(base, map) : []) : base as WithSale<SK>[]), [base, map, group]);
+  const waiting = overlaps(group) && rows !== null && map === null;
+  const many = overlaps(group);
+  return (
+    <>
+      <div className="rpt-kpis">
+        <div className="rpt-kpi"><b>{pct(t.sold, t.av)}%</b><span>Công suất phòng ({t.sold}/{t.av} đêm)</span></div>
+        <div className="rpt-kpi"><b>{vnd(div0(t.rev, t.sold))}</b><span>Giá bình quân 1 đêm (ADR)</span></div>
+        <div className="rpt-kpi"><b>{vnd(div0(t.rev, t.av))}</b><span>Doanh thu / đêm phòng (RevPAR)</span></div>
+        <div className="rpt-kpi"><b>{vnd(t.rev)}</b><span>Doanh thu phòng (hoa hồng {vnd(t.com)})</span></div>
+      </div>
+      <Status rows={waiting ? null : base} err={err} />
+      {base.length && !waiting ? (
+        <Pivot facts={facts} dims={dims} zero={saZero} add={saAdd} order={(a) => a.rev} total={t}
+          totalLabel={many ? "Cộng (theo toà, không trùng)" : "Cộng"}
+          head={<>{!byCh ? <th>Công suất</th> : null}<th>Đêm có khách</th><th>Doanh thu</th><th>ADR</th>{!byCh ? <th>RevPAR</th> : null}<th>Hoa hồng</th><th>Còn lại</th></>}
+          cells={(a) => <>
+            {!byCh ? <td><span className="rpt-pc"><span className="rpt-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, pct(a.sold, a.av))}%` }} /></span><b className="num">{a.av ? `${pct(a.sold, a.av)}%` : ""}</b></span></td> : null}
+            <td className="num">{a.sold}{!byCh && a.av ? <span className="muted">/{a.av}</span> : null}</td>
+            <td><b><Money v={a.rev} /></b></td><td><Money v={div0(a.rev, a.sold)} /></td>
+            {!byCh ? <td>{a.av ? <Money v={div0(a.rev, a.av)} /> : ""}</td> : null}
+            <td><Money v={a.com} /></td><td><Money v={a.rev - a.com} /></td></>} />
+      ) : null}
+      <p className="muted small" style={{ margin: 0 }}>
+        Chỉ tính phòng thuê theo đêm. Đêm phòng = số phòng thuê đêm × số đêm trong kỳ. Đêm có khách và doanh thu tính theo đơn chưa huỷ, chia đều theo đêm ở (không theo ngày thu tiền).
+        {" "}Doanh thu là giá khách trả (đã gồm hoa hồng OTA). ADR = doanh thu / đêm có khách. RevPAR = doanh thu / đêm phòng. Đơn chưa xếp phòng nằm ở dòng “Chưa xếp phòng”.
+        {many ? SALE_NOTE : ""}</p>
     </>
   );
 }

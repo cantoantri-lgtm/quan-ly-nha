@@ -80,18 +80,18 @@ export default function VatDaily() {
         { header: "Số điện thoại", width: 15, style: { numFmt: "@" } }, { header: "Toà", width: 10 }, { header: "Phòng", width: 9 },
         { header: "Sale phụ trách", width: 20 },
         { header: VAT_GROUP_NAME.phong, width: 15, style: { numFmt: "#,##0" } }, { header: VAT_GROUP_NAME.dien_nuoc, width: 15, style: { numFmt: "#,##0" } },
-        { header: VAT_GROUP_NAME.dich_vu, width: 17, style: { numFmt: "#,##0" } }, { header: "Số tiền (VNĐ)", width: 16, style: { numFmt: "#,##0" } },
+        { header: VAT_GROUP_NAME.dich_vu, width: 17, style: { numFmt: "#,##0" } }, { header: VAT_GROUP_NAME.luu_tru, width: 17, style: { numFmt: "#,##0" } }, { header: "Số tiền (VNĐ)", width: 16, style: { numFmt: "#,##0" } },
         { header: "Hình thức", width: 14 }, { header: "Mã giao dịch", width: 20, style: { numFmt: "@" } }, { header: "Người ghi nhận", width: 20 },
       ];
       // Số tiền đã gồm thuế theo 3 nhóm, khớp các dòng trong file MISA
-      const g = (r: Row, k: "phong" | "dien_nuoc" | "dich_vu") => invoiceItems(r).filter((it) => it.group === k || (k === "dich_vu" && it.group === "khac")).reduce((n, it) => n + it.gross, 0);
-      const sums = { phong: 0, dien_nuoc: 0, dich_vu: 0 };
-      rows.forEach((r, i) => { const a = g(r, "phong"), b = g(r, "dien_nuoc"), c = g(r, "dich_vu"); sums.phong += a; sums.dien_nuoc += b; sums.dich_vu += c; ws.addRow([
+      const g = (r: Row, k: "phong" | "dien_nuoc" | "dich_vu" | "luu_tru") => invoiceItems(r).filter((it) => it.group === k || (k === "dich_vu" && it.group === "khac")).reduce((n, it) => n + it.gross, 0);
+      const sums = { phong: 0, dien_nuoc: 0, dich_vu: 0, luu_tru: 0 };
+      rows.forEach((r, i) => { const a = g(r, "phong"), b = g(r, "dien_nuoc"), c = g(r, "dich_vu"), d = g(r, "luu_tru"); sums.phong += a; sums.dien_nuoc += b; sums.dich_vu += c; sums.luu_tru += d; ws.addRow([
         i + 1, ddmmyyyy(r.collected_at), r.tenant_name, r.id_number ?? "", r.id_address ?? "", r.phone ?? "", r.building_code, r.room_code,
-        r.sale_name ?? "", a || null, b || null, c || null, Number(r.amount),
+        r.sale_name ?? "", a || null, b || null, c || null, d || null, Number(r.amount),
         r.paid_via === "chuyen_khoan" ? "Chuyển khoản" : `Nhân viên ghi nhận · ${paidViaLabel(r.paid_via).toLowerCase()}`, r.txn_ref ?? "", r.collected_by_name ?? "",
       ]); });
-      const t = ws.addRow(["", "", "TỔNG", "", "", "", "", "", "", sums.phong, sums.dien_nuoc, sums.dich_vu, total]); t.font = { bold: true };
+      const t = ws.addRow(["", "", "TỔNG", "", "", "", "", "", "", sums.phong, sums.dien_nuoc, sums.dich_vu, sums.luu_tru, total]); t.font = { bold: true };
       ws.getRow(1).font = { bold: true };
       ws.views = [{ state: "frozen", ySplit: 1 }];
       await saveWorkbook(wb, `hoa-don-gtgt-${tag}.xlsx`);
@@ -123,7 +123,7 @@ export default function VatDaily() {
         </div>
         {err ? <div className="error-box" role="alert">{err}</div> : null}
         {!all && !err ? <div className="loading">Đang tải…</div> : null}
-        {all && !rows.length ? <Empty title={from === to ? `Chưa có khoản thu nào ngày ${ddmmyyyy(from)}` : `Chưa có khoản thu nào từ ${ddmmyyyy(from)} đến ${ddmmyyyy(to)}`}>Khoản thu hiện ra khi nhân viên bấm "Đánh dấu đã thu" ở mục Hoá đơn của toà.</Empty> : null}
+        {all && !rows.length ? <Empty title={from === to ? `Chưa có khoản thu nào ngày ${ddmmyyyy(from)}` : `Chưa có khoản thu nào từ ${ddmmyyyy(from)} đến ${ddmmyyyy(to)}`}>Khoản thu hiện ra khi nhân viên bấm "Đánh dấu đã thu" ở mục Hoá đơn của toà, hoặc khi đơn khách lưu trú qua ngày đã thu tiền.</Empty> : null}
         {rows.length ? (
           <section className="card dt-wrap">
             <table className="dt">
@@ -138,7 +138,7 @@ export default function VatDaily() {
                     <td className="num">{r.phone ?? ""}</td>
                     <td>{r.building_code} · {r.room_code}</td>
                     <td className="r num">{vnd(Number(r.amount))}{r.txn_ref ? <div className="t2">GD {r.txn_ref}</div> : null}</td>
-                    <td>{r.lines?.length ? <InvoiceLines lines={r.lines} /> : r.content}</td>
+                    <td>{r.lines?.length && !r.lines.some((l) => l.k === "luu_tru") ? <InvoiceLines lines={r.lines} /> : r.content}</td>
                   </tr>
                 ))}
               </tbody>

@@ -20,7 +20,7 @@ type Booking = {
 };
 type Building = { id: string; code: string; name: string };
 type Room = { id: string; building_id: string; code: string };
-type Conn = { token: string; building_id: string | null; last_sync: string | null; last_count: number; last_error: string | null; emails: number };
+type Conn = { token: string; building_id: string | null; last_sync: string | null; last_count: number; last_error: string | null; emails: number; unread?: number };
 type View = "sap_den" | "dang_o" | "huy" | "tat_ca" | "ket_noi";
 
 const API = "https://nbxnupvceeyqqwrabjfc.supabase.co/functions/v1/ota-email";
@@ -156,11 +156,11 @@ function Card({ b, admin, buildings, rooms, onSaved }: { b: Booking; admin: bool
 }
 
 function script(token: string) {
-  return `// Neo Nestly: gửi email đặt phòng ezCloud trong Gmail này về app quản lý.
+  return `// Neo Nestly: gửi email đặt phòng ezCloud, Agoda, Trip.com trong Gmail này về app quản lý.
 // Chạy hàm caiDat một lần. Sau đó Google tự chạy 5 phút một lần.
 const API = "${API}";
 const TOKEN = "${token}";
-const QUERY = 'from:no-reply@ezcloud.vn OR "no-reply@ezcloud.vn"';
+const QUERY = '(from:no-reply@ezcloud.vn OR "no-reply@ezcloud.vn" OR from:agoda.com OR from:trip.com OR from:ctrip.com)';
 
 function caiDat() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
@@ -173,8 +173,13 @@ function dongBo(days) {
   var msgs = [];
   GmailApp.search(QUERY + " newer_than:" + d + "d", 0, 100).forEach(function (t) {
     t.getMessages().forEach(function (m) {
+      var f = m.getFrom();
+      if (/agoda|trip\\.com|ctrip/i.test(f)) {
+        if (/booking|reservation|đặt phòng|cancel|huỷ|hủy|amend|modif|thay đổi|confirm/i.test(m.getSubject())) msgs.push(m);
+        return;
+      }
       if (!/Booking/i.test(m.getSubject())) return;
-      if (/ezcloud/i.test(m.getFrom()) || m.getBody().indexOf("no-reply@ezcloud.vn") >= 0) msgs.push(m);
+      if (/ezcloud/i.test(f) || m.getBody().indexOf("no-reply@ezcloud.vn") >= 0) msgs.push(m);
     });
   });
   var need = msgs.length ? (goi({ action: "check", ids: msgs.map(function (m) { return m.getId(); }) }).need || []) : [];
@@ -231,6 +236,7 @@ function Connect({ buildings, onChanged }: { buildings: Building[]; onChanged: (
         <p className="small muted" style={{ margin: 0 }}>
           Đã nhận {c.emails} email.{c.last_sync ? ` Lần chạy cuối ${dt(c.last_sync)}${c.last_count ? `, nhận ${c.last_count} email mới` : ""}.` : ""}
           {c.last_error ? ` Lỗi: ${c.last_error}` : ""}
+          {c.unread ? ` ${c.unread} email chưa đọc được (thường là mẫu email mới của Agoda / Trip.com): báo đội phát triển để thêm bộ đọc.` : ""}
         </p>
         <label className="stack small" style={{ gap: 4 }}>
           Toà nhận khách đặt qua OTA

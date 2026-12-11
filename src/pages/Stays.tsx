@@ -18,7 +18,7 @@ import "../stays.css";
    ezCloud lo kênh bán và giá; trang này lo vận hành tại toà: lịch phòng, đơn, nhận / trả phòng, thu chuyển khoản,
    bảng giá đêm (Leader sale sửa), danh sách khai báo lưu trú. Quyền thật nằm ở CSDL (luu_tru_can_op, RPC stay_*). */
 
-type Tab = "lich" | "don" | "gia" | "khai_bao";
+type Tab = "lich" | "don" | "gia" | "khai_bao" | "tien_ve";
 type BRow = { id: string; code: string; name: string };
 
 export default function Stays() {
@@ -48,7 +48,8 @@ export default function Stays() {
 }
 
 function StayBuilding({ bid, name }: { bid: string; name: string }) {
-  const { toast } = useSession();
+  const { toast, isManager, isAccountant } = useSession();
+  const payer = isManager || isAccountant;
   const [tab, setTab] = useState<Tab>("lich");
   const [rooms, setRooms] = useState<StayRoom[]>([]);
   const [types, setTypes] = useState<StayType[]>([]);
@@ -80,7 +81,7 @@ function StayBuilding({ bid, name }: { bid: string; name: string }) {
       <TopBar title={`Khách lưu trú${name ? ` · ${name}` : ""}`} back="/luu-tru" />
       <main className="main stack">
         <div className="chips" role="group" aria-label="Mục">
-          {([["lich", "Lịch phòng"], ["don", "Đơn lưu trú"], ["gia", "Bảng giá đêm"], ["khai_bao", "Khai báo lưu trú"]] as [Tab, string][]).map(([k, l]) => (
+          {([["lich", "Lịch phòng"], ["don", "Đơn lưu trú"], ["gia", "Bảng giá đêm"], ["khai_bao", "Khai báo lưu trú"], ...(payer ? [["tien_ve", "Tiền nền tảng về"]] : [])] as [Tab, string][]).map(([k, l]) => (
             <button key={k} type="button" className="chip" aria-pressed={tab === k} onClick={() => setTab(k)}>
               {l}{k === "don" && waiting.length ? <span className="n">{waiting.length}</span> : null}</button>
           ))}
@@ -103,6 +104,7 @@ function StayBuilding({ bid, name }: { bid: string; name: string }) {
           : tab === "lich" ? <Calendar rooms={rooms} stays={stays} onOpen={setOpen} />
           : tab === "don" ? <StayList stays={stays} rooms={rooms} onOpen={setOpen} />
           : tab === "gia" ? <Rates types={types} rooms={rooms} onSaved={load} />
+          : tab === "tien_ve" ? <Payouts bid={bid} rooms={rooms} onDone={load} />
           : <Register bid={bid} name={name} />}
       </main>
       {cur ? <StaySheet stay={cur} rooms={rooms} canOp={canOp} onClose={() => setOpen(null)} onChanged={load} /> : null}
@@ -483,6 +485,106 @@ function Register({ bid, name }: { bid: string; name: string }) {
           ))}</tbody>
         </table></div>
       )}
+    </section>
+  );
+}
+
+/* ---------- Kế toán xác nhận tiền Agoda / Trip.com về (SQL 155) ---------- */
+type Payout = { id: string; source: string; received_on: string; amount: number; gross: number; commission: number; diff: number; stays_count: number; note: string | null };
+function Payouts({ bid, rooms, onDone }: { bid: string; rooms: StayRoom[]; onDone: () => Promise<void> | void }) {
+  const { toast } = useSession();
+  const [list, setList] = useState<Stay[] | null>(null);
+  const [hist, setHist] = useState<Payout[]>([]);
+  const [src, setSrc] = useState<"agoda" | "trip" | "">("");
+  const [pick, setPick] = useState<Set<string>>(new Set());
+  const [day, setDay] = useState(todayVN());
+  const [amt, setAmt] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    const [a, h] = await Promise.all([
+      supabase.from("stays").select("*").eq("building_id", bid).eq("pay_mode", "nen_tang").eq("paid_status", "chua_thu").neq("status", "huy").order("checkin").limit(300),
+      supabase.from("stay_payouts").select("*").eq("building_id", bid).order("received_on", { ascending: false }).limit(20),
+    ]);
+    if (a.error) { toast(friendlyError(a.error)); setList([]); return; }
+    setList((a.data as Stay[]) ?? []); setHist((h.data as Payout[]) ?? []);
+  }, [bid, toast]);
+  useEffect(() => { void load(); }, [load]);
+  const srcs = useMemo(() => [...new Set((list ?? []).map((s) => s.source))] as ("agoda" | "trip")[], [list]);
+  useEffect(() => { if (!src && srcs.length) setSrc(srcs[0]); }, [src, srcs]);
+  const shown = (list ?? []).filter((s) => s.source === src);
+  const sel = shown.filter((s) => pick.has(s.id));
+  const gross = sel.reduce((n, s) => n + Number(s.amount), 0);
+  const com = sel.reduce((n, s) => n + Number(s.commission), 0);
+  const got = parseMoney(amt);
+  const code = (id: string | null) => rooms.find((r) => r.id === id)?.code;
+  const toggle = (id: string) => setPick((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  async function save() {
+    if (!sel.length) return toast("Chọn các đơn có trong lần chuyển tiền này.");
+    if (got == null || got <= 0) return toast("Nhập số tiền thực nhận.");
+    if (!com && got > gross) return toast("Số tiền nhận lớn hơn tổng giá các đơn đã chọn.");
+    const exp = com ? gross - com : got;
+    if (!window.confirm(`Xác nhận ${sel.length} đơn ${SRC_LABEL[src as "agoda"]}: tiền về ${vnd(got)} ngày ${ddmmyyyy(day)}?` + (com && got !== exp ? `\nLệch ${vnd(got - exp)} so với số dự kiến ${vnd(exp)}.` : ""))) return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc("stay_payout_confirm", { p_stays: sel.map((s) => s.id), p_received_on: day, p_amount: got, p_note: note.trim() || null });
+    setBusy(false);
+    if (error) return toast(friendlyError(error));
+    const r = data as { commission: number; diff: number };
+    toast(`Đã ghi doanh thu ${vnd(gross)} và chi phí hoa hồng ${vnd(r.commission)}.` + (r.diff ? ` Lệch ${vnd(r.diff)}, kiểm tra với nền tảng.` : ""));
+    setPick(new Set()); setAmt(""); setNote("");
+    await load(); await onDone();
+  }
+  if (list === null) return <div className="loading">Đang tải…</div>;
+  return (
+    <section className="stack">
+      <p className="small muted" style={{ margin: 0 }}>
+        Khách Agoda / Trip.com đã trả cho nền tảng. Khi tiền về tài khoản công ty: chọn các đơn trong lần chuyển, nhập số tiền thực nhận.
+        App ghi doanh thu bằng giá khách trả theo ngày tiền về, và ghi khoản chi "Hoa hồng OTA". Email có hoa hồng thì lấy theo email; không có thì hoa hồng = tổng giá − số tiền nhận.</p>
+      {!list.length ? <Empty title="Không có đơn nào chờ tiền nền tảng về" /> : (
+        <>
+          {srcs.length > 1 ? (
+            <label className="field"><span>Nền tảng</span>
+              <Combo value={src} options={srcs.map((k) => [k, SRC_LABEL[k]] as [typeof k, string])} label="Nền tảng" onChange={(v) => { setSrc(v); setPick(new Set()); }} /></label>
+          ) : null}
+          <div className="stack" style={{ gap: 6 }}>
+            {shown.map((s) => (
+              <label key={s.id} className="card row" style={{ padding: 10, flexWrap: "nowrap", alignItems: "flex-start", gap: 10 }}>
+                <input type="checkbox" checked={pick.has(s.id)} onChange={() => toggle(s.id)} style={{ marginTop: 4 }} />
+                <span className="stack" style={{ gap: 2, flex: 1 }}>
+                  <span><b>{s.guest_name}</b> · {s.ota_code ?? s.pay_code}</span>
+                  <span className="small">{ddmm(s.checkin)} → {ddmm(s.checkout)} · {s.nights} đêm · {code(s.room_id) ? `P.${code(s.room_id)}` : "chưa xếp phòng"} · {STATUS_LABEL[s.status]}</span>
+                  <span className="small">Giá khách trả <b>{vnd(Number(s.amount))}</b>{Number(s.commission) ? ` · hoa hồng email ${vnd(Number(s.commission))}` : ""}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="card stack" style={{ padding: 12, gap: 8 }}>
+            <div className="small">Đã chọn {sel.length} đơn · tổng giá <b>{vnd(gross)}</b>{com ? <> · hoa hồng email {vnd(com)} · dự kiến nhận <b>{vnd(gross - com)}</b></> : null}</div>
+            <div className="row">
+              <label className="field" style={{ flex: "1 1 140px" }}><span>Ngày tiền về</span><input className="input" type="date" value={day} max={todayVN()} onChange={(e) => e.target.value && setDay(e.target.value)} /></label>
+              <label className="field" style={{ flex: "1 1 140px" }}><span>Số tiền thực nhận</span><input className="input num" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} /></label>
+            </div>
+            {sel.length && got != null && got > 0 ? (
+              com ? (got !== gross - com ? <div className="small" style={{ color: "var(--late)" }}>Lệch {vnd(got - (gross - com))} so với số dự kiến. Vẫn ghi được, kế toán kiểm tra lại với nền tảng.</div> : null)
+                : <div className="small">Hoa hồng ghi nhận: <b>{vnd(Math.max(0, gross - got))}</b> ({gross ? Math.round(((gross - got) / gross) * 1000) / 10 : 0}%)</div>
+            ) : null}
+            <label className="field"><span>Ghi chú (không bắt buộc)</span><input className="input" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="VD: mã chuyển tiền của Agoda" /></label>
+            <button type="button" className="btn" disabled={busy || !sel.length} onClick={() => void save()}>{busy ? "Đang lưu…" : "Xác nhận tiền về"}</button>
+          </div>
+        </>
+      )}
+      {hist.length ? (
+        <details><summary className="small">Các lần tiền về gần đây</summary>
+          <div className="dt-wrap"><table className="dt cards">
+            <thead><tr><th>Ngày</th><th>Nền tảng</th><th>Đơn</th><th className="r">Thực nhận</th><th className="r">Hoa hồng</th><th className="r">Lệch</th></tr></thead>
+            <tbody>{hist.map((h) => (
+              <tr key={h.id}><td data-label="Ngày">{ddmmyyyy(h.received_on)}</td><td data-label="Nền tảng">{SRC_LABEL[h.source as "agoda"] ?? h.source}</td>
+                <td data-label="Đơn">{h.stays_count}</td><td data-label="Thực nhận" className="r num">{vnd(Number(h.amount))}</td>
+                <td data-label="Hoa hồng" className="r num">{vnd(Number(h.commission))}</td><td data-label="Lệch" className="r num">{Number(h.diff) ? vnd(Number(h.diff)) : ""}</td></tr>
+            ))}</tbody>
+          </table></div>
+        </details>
+      ) : null}
     </section>
   );
 }

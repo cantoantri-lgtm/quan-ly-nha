@@ -7,6 +7,8 @@
  * Thông tin người mua chỉ ghi ở dòng đầu của hoá đơn (như dòng ví dụ của file mẫu).
  * Tên khách ghi cả cột "Tên đơn vị mua hàng" và "Người mua hàng" (anh Trí chốt 09/12/2026).
  * Tiền thuế GTGT mỗi dòng = số tiền đã gồm thuế trừ thành tiền chưa thuế, nên thành tiền + tiền thuế = số khách trả.
+ * Đơn khách lưu trú qua ngày (SQL 155): 1 dòng "Tiền phòng lưu trú phòng X toà Y từ ngày dd/mm đến ngày dd/mm", ĐVT Phòng, số lượng 1,
+ * thuế suất SQL trả về (8% đến hết 2026, 10% từ 2027).
  */
 import { saveWorkbook } from "./xlsx";
 import { paidViaShort } from "./money";
@@ -29,10 +31,10 @@ const ROOM_RATE = 10;
 function ddmmyyyy(iso: string) { const [y, m, d] = iso.slice(0, 10).split("-"); return `${d}/${m}/${y}`; }
 function mmyyyy(iso: string | null) { if (!iso) return ""; const [y, m] = iso.slice(0, 10).split("-"); return `${m}/${y}`; }
 
-type Item = { name: string; rate: number; pre: number; gross: number; group: "phong" | "dien_nuoc" | "dich_vu" | "khac"; loai?: number };
+type Item = { name: string; rate: number; pre: number; gross: number; group: "phong" | "dien_nuoc" | "dich_vu" | "khac" | "luu_tru"; loai?: number; unit?: string };
 
 /** Ba nhóm nội dung trên hoá đơn (anh Trí chốt 05/12/2026): tiền thuê trọ, tiền điện nước, tiền dịch vụ khác */
-export const VAT_GROUP_NAME = { phong: "Tiền thuê trọ", dien_nuoc: "Tiền điện, nước", dich_vu: "Tiền dịch vụ khác" } as const;
+export const VAT_GROUP_NAME = { phong: "Tiền thuê trọ", dien_nuoc: "Tiền điện, nước", dich_vu: "Tiền dịch vụ khác", luu_tru: "Tiền phòng lưu trú" } as const;
 const ELEC = new Set(["dien", "nuoc"]);
 const SVC_RATE = 8;
 type Grp = "phong" | "dien_nuoc" | "dich_vu";
@@ -60,6 +62,8 @@ const preOf = (gross: number, rate: number) => Math.round(gross / (1 + rate / 10
 export function invoiceItems(r: VatRow): Item[] {
   const m = mmyyyy(r.period);
   const roomName = `${VAT_GROUP_NAME.phong} phòng ${r.room_code}${r.building_address?.trim() ? ` tại địa chỉ: ${r.building_address.trim()}` : ""} Tháng ${m}`;
+  const stay = r.lines?.find((l) => l.k === "luu_tru");
+  if (stay) return [{ name: stay.label, rate: Number(stay.rate), gross: Number(r.amount), pre: preOf(Number(r.amount), Number(stay.rate)), group: "luu_tru", unit: "Phòng" }];
   if (!r.lines?.length) return [{ name: roomName, rate: ROOM_RATE, gross: Number(r.amount), pre: preOf(Number(r.amount), ROOM_RATE), group: "phong" }];
   const sum = { phong: 0, dien_nuoc: 0, dich_vu: 0 };
   let roomRate = ROOM_RATE;
@@ -114,7 +118,7 @@ export function templateRows(rows: VatRow[]): (string | number | null)[][] {
       set(COL.thueSuat, it.rate);
       set(COL.tienThue, it.gross - it.pre);
       set(COL.tenHang, it.name);
-      set(COL.dvt, "Tháng");
+      set(COL.dvt, it.unit ?? "Tháng");
       set(COL.soLuong, 1);
       set(COL.donGia, it.pre);
       set(COL.thanhTien, it.pre);
