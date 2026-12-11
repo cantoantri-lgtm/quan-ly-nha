@@ -346,48 +346,58 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
   );
 }
 
-/** Sửa phiếu thu đã ghi (SQL 157 invoice_fix_paid_lines): nhập lại từng khoản thực thu giống bảng app tính
- *  (Tiền phòng, Tiền điện nước, Tiền dịch vụ khác, Thu khác; trước thuế, thuế suất, tiền thuế, thành tiền), ngày thu, hình thức.
- *  Phiếu khớp chuyển khoản tự động: chỉ chia lại khoản, tổng giữ nguyên. Lý do bắt buộc, lưu vào ghi chú hoá đơn. */
-type FixK = "phong" | "dien" | "dich_vu" | "khac";
+/** Sửa phiếu thu đã ghi (SQL 157 invoice_fix_paid_lines) và hoá đơn chưa thu (SQL 158 invoice_set_lines): nhập lại từng khoản
+ *  giống bảng app tính: Tiền phòng, Tiền điện, Tiền nước, Tiền xe, Tiền dịch vụ khác, Thu khác (SQL 159);
+ *  mỗi khoản có trước thuế, thuế suất, tiền thuế, thành tiền. Lý do bắt buộc, lưu vào ghi chú hoá đơn. */
+type FixK = "phong" | "dien" | "nuoc" | "xe" | "dich_vu" | "khac";
+const FIX_KS: FixK[] = ["phong", "dien", "nuoc", "xe", "dich_vu", "khac"];
 type FixRow = { k: FixK; label: string; pre: string; rate: number; amt: string; detail: string };
-const FIX_TITLE: Record<FixK, string> = { phong: "Tiền phòng", dien: "Tiền điện nước", dich_vu: "Tiền dịch vụ khác", khac: "Thu khác" };
+const FIX_TITLE: Record<FixK, string> = { phong: "Tiền phòng", dien: "Tiền điện", nuoc: "Tiền nước", xe: "Tiền xe", dich_vu: "Tiền dịch vụ khác", khac: "Thu khác" };
 const RATES: [string, string][] = [["10", "10%"], ["8", "8%"], ["5", "5%"], ["0", "0%"]];
 const mmyy = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const prevMonth = (iso: string) => { const y = Number(iso.slice(0, 4)), m = Number(iso.slice(5, 7)); return m === 1 ? `12/${y - 1}` : `${String(m - 1).padStart(2, "0")}/${y}`; };
 const preOf = (a: number, r: number) => Math.round(a / (1 + r / 100));
+/** Dòng hoá đơn → khoản trên form */
+const fixKOf = (k: string): FixK => (k === "phong" || k === "dien" || k === "nuoc" || k === "xe" || k === "dich_vu" ? k : "khac");
+/** Điều chỉnh giảm trừ vào khoản nào trước (theo lý do sale chọn) */
+const ADJ_TARGET: Record<string, FixK> = { so_dien: "dien", bo_sung_phi: "dich_vu" };
 
 function fixRows(inv: Invoice): FixRow[] {
   const code = room(inv), p = inv.period;
   const def: Record<FixK, { label: string; rate: number }> = {
     phong: { label: `Tiền thuê phòng ${code} tháng ${mmyy(p)}`, rate: 10 },
-    dien: { label: `Tiền điện, nước tháng ${prevMonth(p)}`, rate: 8 },
+    dien: { label: `Tiền điện tháng ${prevMonth(p)}`, rate: 8 },
+    nuoc: { label: `Tiền nước tháng ${prevMonth(p)}`, rate: 8 },
+    xe: { label: `Tiền gửi xe tháng ${mmyy(p)}`, rate: 8 },
     dich_vu: { label: `Phí dịch vụ tháng ${mmyy(p)}`, rate: 8 },
     khac: { label: `Thu khác tháng ${mmyy(p)}`, rate: 8 },
   };
-  const sum: Record<FixK, { a: number; rate: number | null; detail: string[]; label: string | null }> = {
-    phong: { a: 0, rate: null, detail: [], label: null }, dien: { a: 0, rate: null, detail: [], label: null },
-    dich_vu: { a: 0, rate: null, detail: [], label: null }, khac: { a: 0, rate: null, detail: [], label: null },
-  };
+  const sum = Object.fromEntries(FIX_KS.map((k) => [k, { a: 0, rate: null as number | null, detail: [] as string[], label: null as string | null }])) as
+    Record<FixK, { a: number; rate: number | null; detail: string[]; label: string | null }>;
   const lines = inv.lines ?? [];
-  if (lines.length && !lines.some((l) => l.k === "dieu_chinh")) {
-    // chưa có điều chỉnh: lấy đúng từng dòng (điện + nước gộp; xe, khoản khác vào Thu khác)
-    for (const l of lines) {
-      const k: FixK = l.k === "phong" ? "phong" : l.k === "dien" || l.k === "nuoc" ? "dien" : l.k === "dich_vu" ? "dich_vu" : "khac";
-      sum[k].a += Number(l.amount); sum[k].rate ??= Number(l.rate);
-      if (l.detail) sum[k].detail.push(l.detail);
-      if ((l as InvLine & { fix?: boolean }).fix) sum[k].label = l.label;
+  for (const l of lines) {
+    if (l.k === "dieu_chinh") continue;
+    const k = fixKOf(l.k);
+    sum[k].a += Number(l.amount); sum[k].rate ??= Number(l.rate);
+    if (l.detail) sum[k].detail.push(l.detail);
+    if ((l as InvLine & { fix?: boolean }).fix || k === "khac") sum[k].label ??= l.label;
+  }
+  // Điều chỉnh của sale: khoản cộng thêm đưa vào Thu khác (ghi lại nội dung để chia lại cho đúng khoản);
+  // khoản giảm trừ vào khoản theo lý do, thiếu thì trừ tiếp các khoản khác
+  for (const l of lines) {
+    if (l.k !== "dieu_chinh") continue;
+    const v = Number(l.amount), why = l.label.replace(/^Điều chỉnh\s*/i, "").replace(/^\((.*)\)$/, "$1");
+    if (v > 0) { sum.khac.a += v; sum.khac.detail.push(why); continue; }
+    let left = -v;
+    const first = ADJ_TARGET[(l as InvLine & { cat?: string }).cat ?? ""] ?? "phong";
+    for (const k of [first, ...(["dich_vu", "xe", "khac", "nuoc", "dien", "phong"] as FixK[]).filter((x) => x !== first)]) {
+      const take = Math.min(left, Math.max(sum[k].a, 0));
+      sum[k].a -= take; left -= take;
+      if (!left) break;
     }
-  } else if (lines.length) {
-    // có điều chỉnh: dùng số đã trừ điều chỉnh, giống dòng trên hoá đơn GTGT
-    const items = invoiceItems({ collected_at: "", period: p, room_code: code, building_address: null, tenant_name: "", phone: null, id_number: null, id_type: null, id_address: null,
-      amount: Number(inv.amount), content: "", lines: lines as unknown as VatLine[], paid_via: null });
-    for (const it of items) {
-      const k: FixK = it.group === "phong" ? "phong" : it.group === "dien_nuoc" ? "dien" : it.group === "dich_vu" ? "dich_vu" : "khac";
-      sum[k].a += it.gross; sum[k].rate ??= it.rate;
-    }
-  } else { sum.phong.a = Number(inv.amount); }
-  return (["phong", "dien", "dich_vu", "khac"] as FixK[]).map((k) => {
+  }
+  if (!lines.length) sum.phong.a = Number(inv.amount);
+  return FIX_KS.map((k) => {
     const rate = sum[k].rate ?? def[k].rate, a = Math.max(0, Math.round(sum[k].a));
     return { k, label: sum[k].label ?? def[k].label, rate, amt: a ? fmtAmt(a) : "", pre: a ? fmtAmt(preOf(a, rate)) : "", detail: sum[k].detail.join("; ") };
   });
@@ -401,7 +411,7 @@ function FixPaid({ inv, paid, onCancel, onSaved }: { inv: Invoice; paid: boolean
     supabase.rpc("invoice_auto_lines", { p_invoice: inv.id }).then(({ data }) => {
       const m: Partial<Record<FixK, { a: number; rate: number; detail: string }>> = {};
       for (const l of (data as InvLine[] | null) ?? []) {
-        const k: FixK = l.k === "phong" ? "phong" : l.k === "dien" || l.k === "nuoc" ? "dien" : l.k === "dich_vu" ? "dich_vu" : "khac";
+        const k = fixKOf(l.k);
         const cur = m[k] ?? { a: 0, rate: Number(l.rate), detail: "" };
         cur.a += Number(l.amount);
         if (l.detail) cur.detail = cur.detail ? `${cur.detail}; ${l.detail}` : l.detail;
@@ -479,7 +489,7 @@ function FixPaid({ inv, paid, onCancel, onSaved }: { inv: Invoice; paid: boolean
                 }}>Dùng số app tính</button>
               </div>
             ) : null}
-            <input className="input small" aria-label={`Diễn giải ${FIX_TITLE[r.k]}`} placeholder={r.k === "dien" ? "Diễn giải, vd. 201 kWh × 4.000 + nước 1 người" : r.k === "khac" ? "Diễn giải, vd. gửi xe" : "Diễn giải (không bắt buộc)"}
+            <input className="input small" aria-label={`Diễn giải ${FIX_TITLE[r.k]}`} placeholder={r.k === "dien" ? "Diễn giải, vd. 201 kWh × 4.000 (116 → 317)" : r.k === "nuoc" ? "Diễn giải, vd. 1 người × 120.000" : r.k === "xe" ? "Diễn giải, vd. 1 xe máy" : "Diễn giải (không bắt buộc)"}
               value={r.detail} maxLength={120} onChange={(e) => set(i, { detail: e.target.value })} />
           </fieldset>
         );
