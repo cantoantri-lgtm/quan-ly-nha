@@ -187,6 +187,7 @@ export default function BuildingDetail() {
 
         <div className="row">
           <button type="button" className={`btn sm${meterOpen ? " secondary" : ""}`} aria-expanded={meterOpen} onClick={() => setMeterOpen(!meterOpen)}>{meterOpen ? "Đóng ghi số điện" : "Ghi số điện phòng"}</button>
+          {stats.nightCount ? <Link className="btn sm" to={`/luu-tru/${building.id}`}>Khách lưu trú qua ngày ({stats.nightCount} phòng)</Link> : null}
           <Link className="btn secondary sm" to={`/toa/${building.id}/khach`}>Khách thuê</Link>
           <Link className="btn secondary sm" to={`/toa/${building.id}/khach-o`}>Khách ở & xe</Link>
           <Link className="btn secondary sm" to={`/toa/${building.id}/hop-dong`}>Hợp đồng</Link>
@@ -486,6 +487,7 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
           <>
             {curType ? <RoomTypeCard type={curType} furniture={room.furniture} /> : null}
             <p className="muted small" style={{ margin: 0 }}>{room.room_type ? `${room.room_type} · ` : ""}{MODE[room.rent_mode ?? "thang"]} · {vnd(room.list_price)}</p>
+            {room.rent_mode === "dem" ? <Link className="btn secondary sm" to={`/luu-tru/${building.id}`}>Mở lịch phòng lưu trú qua ngày</Link> : null}
           </>
         )}
         {!isNew ? (
