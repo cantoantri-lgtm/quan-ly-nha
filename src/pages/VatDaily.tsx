@@ -4,7 +4,8 @@ import { useSession } from "../lib/session";
 import { ddmmyyyy, todayVN } from "../lib/dates";
 import { paidViaLabel, vnd } from "../lib/money";
 import { saveWorkbook } from "../lib/xlsx";
-import { downloadVatTemplate, invoiceItems, VAT_GROUP_NAME } from "../lib/vatTemplate";
+import { downloadVatTemplate, VAT_GROUP_NAME } from "../lib/vatTemplate";
+import { FIX_KS, FIX_TITLE, splitInvoice } from "../lib/invoiceSplit";
 import { Combo, Empty, TopBar } from "../components/ui";
 import { InvoiceLines, type InvLine } from "./Invoices";
 import "../table.css";
@@ -79,19 +80,25 @@ export default function VatDaily() {
         { header: "Số CCCD / Hộ chiếu", width: 18, style: { numFmt: "@" } }, { header: "Địa chỉ trên CCCD / hộ chiếu", width: 44 },
         { header: "Số điện thoại", width: 15, style: { numFmt: "@" } }, { header: "Toà", width: 10 }, { header: "Phòng", width: 9 },
         { header: "Sale phụ trách", width: 20 },
-        { header: VAT_GROUP_NAME.phong, width: 15, style: { numFmt: "#,##0" } }, { header: VAT_GROUP_NAME.dien_nuoc, width: 15, style: { numFmt: "#,##0" } },
-        { header: VAT_GROUP_NAME.dich_vu, width: 17, style: { numFmt: "#,##0" } }, { header: VAT_GROUP_NAME.luu_tru, width: 17, style: { numFmt: "#,##0" } }, { header: "Số tiền (VNĐ)", width: 16, style: { numFmt: "#,##0" } },
+        ...FIX_KS.map((k) => ({ header: FIX_TITLE[k], width: 15, style: { numFmt: "#,##0" } })),
+        { header: VAT_GROUP_NAME.luu_tru, width: 17, style: { numFmt: "#,##0" } }, { header: "Số tiền (VNĐ)", width: 16, style: { numFmt: "#,##0" } },
         { header: "Hình thức", width: 14 }, { header: "Mã giao dịch", width: 20, style: { numFmt: "@" } }, { header: "Người ghi nhận", width: 20 },
       ];
-      // Số tiền đã gồm thuế theo 3 nhóm, khớp các dòng trong file MISA
-      const g = (r: Row, k: "phong" | "dien_nuoc" | "dich_vu" | "luu_tru") => invoiceItems(r).filter((it) => it.group === k || (k === "dich_vu" && it.group === "khac")).reduce((n, it) => n + it.gross, 0);
-      const sums = { phong: 0, dien_nuoc: 0, dich_vu: 0, luu_tru: 0 };
-      rows.forEach((r, i) => { const a = g(r, "phong"), b = g(r, "dien_nuoc"), c = g(r, "dich_vu"), d = g(r, "luu_tru"); sums.phong += a; sums.dien_nuoc += b; sums.dich_vu += c; sums.luu_tru += d; ws.addRow([
-        i + 1, ddmmyyyy(r.collected_at), r.tenant_name, r.id_number ?? "", r.id_address ?? "", r.phone ?? "", r.building_code, r.room_code,
-        r.sale_name ?? "", a || null, b || null, c || null, d || null, Number(r.amount),
-        r.paid_via === "chuyen_khoan" ? "Chuyển khoản" : `Nhân viên ghi nhận · ${paidViaLabel(r.paid_via).toLowerCase()}`, r.txn_ref ?? "", r.collected_by_name ?? "",
-      ]); });
-      const t = ws.addRow(["", "", "TỔNG", "", "", "", "", "", "", sums.phong, sums.dien_nuoc, sums.dich_vu, sums.luu_tru, total]); t.font = { bold: true };
+      // Số tiền (đã gồm thuế) theo từng khoản: phòng, điện, nước, xe, dịch vụ khác, thu khác (đã trừ điều chỉnh); đơn lưu trú để cột riêng
+      const sums = Object.fromEntries([...FIX_KS, "luu_tru"].map((k) => [k, 0])) as Record<string, number>;
+      rows.forEach((r, i) => {
+        const stay = r.lines?.some((l) => l.k === "luu_tru");
+        const sp = stay ? null : splitInvoice(r.lines, Number(r.amount));
+        const vals = FIX_KS.map((k) => (sp ? sp[k].a : 0));
+        const lt = stay ? Number(r.amount) : 0;
+        FIX_KS.forEach((k, j) => { sums[k] += vals[j]; }); sums.luu_tru += lt;
+        ws.addRow([
+          i + 1, ddmmyyyy(r.collected_at), r.tenant_name, r.id_number ?? "", r.id_address ?? "", r.phone ?? "", r.building_code, r.room_code,
+          r.sale_name ?? "", ...vals.map((v) => v || null), lt || null, Number(r.amount),
+          r.paid_via === "chuyen_khoan" ? "Chuyển khoản" : `Nhân viên ghi nhận · ${paidViaLabel(r.paid_via).toLowerCase()}`, r.txn_ref ?? "", r.collected_by_name ?? "",
+        ]);
+      });
+      const t = ws.addRow(["", "", "TỔNG", "", "", "", "", "", "", ...FIX_KS.map((k) => sums[k]), sums.luu_tru, total]); t.font = { bold: true };
       ws.getRow(1).font = { bold: true };
       ws.views = [{ state: "frozen", ySplit: 1 }];
       await saveWorkbook(wb, `hoa-don-gtgt-${tag}.xlsx`);

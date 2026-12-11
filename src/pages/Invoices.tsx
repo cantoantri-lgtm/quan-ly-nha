@@ -7,6 +7,7 @@ import { naturalCompare, paidViaLabel, parseMoney, vnd } from "../lib/money";
 import { Combo, Empty, Sheet, TopBar, copyText } from "../components/ui";
 import PayQR from "../components/PayQR";
 import { invoiceItems, type VatLine } from "../lib/vatTemplate";
+import { FIX_KS, FIX_TITLE, fixKOf, splitInvoice, type FixK } from "../lib/invoiceSplit";
 import { buildingBank, NO_BANK_MSG, type PaySettings } from "../lib/vietqr";
 import "../files.css";
 import "../table.css";
@@ -349,18 +350,11 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
 /** Sửa phiếu thu đã ghi (SQL 157 invoice_fix_paid_lines) và hoá đơn chưa thu (SQL 158 invoice_set_lines): nhập lại từng khoản
  *  giống bảng app tính: Tiền phòng, Tiền điện, Tiền nước, Tiền xe, Tiền dịch vụ khác, Thu khác (SQL 159);
  *  mỗi khoản có trước thuế, thuế suất, tiền thuế, thành tiền. Lý do bắt buộc, lưu vào ghi chú hoá đơn. */
-type FixK = "phong" | "dien" | "nuoc" | "xe" | "dich_vu" | "khac";
-const FIX_KS: FixK[] = ["phong", "dien", "nuoc", "xe", "dich_vu", "khac"];
 type FixRow = { k: FixK; label: string; pre: string; rate: number; amt: string; detail: string };
-const FIX_TITLE: Record<FixK, string> = { phong: "Tiền phòng", dien: "Tiền điện", nuoc: "Tiền nước", xe: "Tiền xe", dich_vu: "Tiền dịch vụ khác", khac: "Thu khác" };
 const RATES: [string, string][] = [["10", "10%"], ["8", "8%"], ["5", "5%"], ["0", "0%"]];
 const mmyy = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const prevMonth = (iso: string) => { const y = Number(iso.slice(0, 4)), m = Number(iso.slice(5, 7)); return m === 1 ? `12/${y - 1}` : `${String(m - 1).padStart(2, "0")}/${y}`; };
 const preOf = (a: number, r: number) => Math.round(a / (1 + r / 100));
-/** Dòng hoá đơn → khoản trên form */
-const fixKOf = (k: string): FixK => (k === "phong" || k === "dien" || k === "nuoc" || k === "xe" || k === "dich_vu" ? k : "khac");
-/** Điều chỉnh giảm trừ vào khoản nào trước (theo lý do sale chọn) */
-const ADJ_TARGET: Record<string, FixK> = { so_dien: "dien", bo_sung_phi: "dich_vu" };
 
 function fixRows(inv: Invoice): FixRow[] {
   const code = room(inv), p = inv.period;
@@ -372,31 +366,7 @@ function fixRows(inv: Invoice): FixRow[] {
     dich_vu: { label: `Phí dịch vụ tháng ${mmyy(p)}`, rate: 8 },
     khac: { label: `Thu khác tháng ${mmyy(p)}`, rate: 8 },
   };
-  const sum = Object.fromEntries(FIX_KS.map((k) => [k, { a: 0, rate: null as number | null, detail: [] as string[], label: null as string | null }])) as
-    Record<FixK, { a: number; rate: number | null; detail: string[]; label: string | null }>;
-  const lines = inv.lines ?? [];
-  for (const l of lines) {
-    if (l.k === "dieu_chinh") continue;
-    const k = fixKOf(l.k);
-    sum[k].a += Number(l.amount); sum[k].rate ??= Number(l.rate);
-    if (l.detail) sum[k].detail.push(l.detail);
-    if ((l as InvLine & { fix?: boolean }).fix || k === "khac") sum[k].label ??= l.label;
-  }
-  // Điều chỉnh của sale: khoản cộng thêm đưa vào Thu khác (ghi lại nội dung để chia lại cho đúng khoản);
-  // khoản giảm trừ vào khoản theo lý do, thiếu thì trừ tiếp các khoản khác
-  for (const l of lines) {
-    if (l.k !== "dieu_chinh") continue;
-    const v = Number(l.amount), why = l.label.replace(/^Điều chỉnh\s*/i, "").replace(/^\((.*)\)$/, "$1");
-    if (v > 0) { sum.khac.a += v; sum.khac.detail.push(why); continue; }
-    let left = -v;
-    const first = ADJ_TARGET[(l as InvLine & { cat?: string }).cat ?? ""] ?? "phong";
-    for (const k of [first, ...(["dich_vu", "xe", "khac", "nuoc", "dien", "phong"] as FixK[]).filter((x) => x !== first)]) {
-      const take = Math.min(left, Math.max(sum[k].a, 0));
-      sum[k].a -= take; left -= take;
-      if (!left) break;
-    }
-  }
-  if (!lines.length) sum.phong.a = Number(inv.amount);
+  const sum = splitInvoice(inv.lines as never, Number(inv.amount));
   return FIX_KS.map((k) => {
     const rate = sum[k].rate ?? def[k].rate, a = Math.max(0, Math.round(sum[k].a));
     return { k, label: sum[k].label ?? def[k].label, rate, amt: a ? fmtAmt(a) : "", pre: a ? fmtAmt(preOf(a, rate)) : "", detail: sum[k].detail.join("; ") };
