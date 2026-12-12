@@ -137,6 +137,13 @@ function Card({ b, stay, admin, buildings, rooms, onSaved, onOpen, onStarted }: 
     }
     await save({ room_id: v === "none" ? null : v }, "Đã xếp phòng.");
   }
+  async function restore() {
+    setBusy(true);
+    const { error } = await supabase.rpc("ota_booking_restore", { p_booking: b.id });
+    setBusy(false);
+    if (error) { toast(friendlyError(error)); return; }
+    toast("Đã khôi phục đặt phòng."); await onSaved();
+  }
   async function start() {
     if (!stay) return;
     setBusy(true);
@@ -232,6 +239,10 @@ function Card({ b, stay, admin, buildings, rooms, onSaved, onOpen, onStarted }: 
             <input className="input" style={{ flex: 1 }} value={note} placeholder="Ghi chú nội bộ (giờ đến, yêu cầu…)" aria-label="Ghi chú nội bộ" onChange={(e) => setNote(e.target.value)} />
             <button type="button" className="btn secondary" disabled={note === (b.staff_note ?? "")} onClick={() => void save({ staff_note: note.trim() || null }, "Đã lưu ghi chú.")}>Lưu</button>
           </div>
+          {b.status === "huy" && (!b.checkout || b.checkout > today) ? (
+            <button type="button" className="btn ghost sm" style={{ alignSelf: "flex-start" }} disabled={busy}
+              onClick={() => window.confirm(`Khôi phục đặt phòng của ${b.guest_name ?? "khách"} (mã ${b.code})? Dùng khi app huỷ theo email nhưng khách vẫn đến, ví dụ khách sạn từ chối yêu cầu huỷ.`) && void restore()}>Khôi phục đặt phòng</button>
+          ) : null}
           {b.status !== "huy" ? (why === null ? (
             <button type="button" className="btn ghost sm" style={{ alignSelf: "flex-start", color: "var(--danger)" }} onClick={() => setWhy("")}>Huỷ đặt phòng</button>
           ) : (
@@ -275,7 +286,7 @@ function script(token: string) {
 // Chạy hàm caiDat một lần. Sau đó Google tự chạy 5 phút một lần, mỗi lần quét email 7 ngày gần nhất.
 const API = "${API}";
 const TOKEN = "${token}";
-const QUERY = '(from:no-reply@ezcloud.vn OR "no-reply@ezcloud.vn" OR from:agoda.com OR from:trip.com OR from:ctrip.com OR from:guest.booking.com)';
+const QUERY = '(from:no-reply@ezcloud.vn OR "no-reply@ezcloud.vn" OR from:agoda.com OR from:trip.com OR from:ctrip.com OR from:guest.booking.com OR from:property.booking.com OR from:noreply@booking.com)';
 
 function caiDat() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
@@ -289,7 +300,7 @@ function dongBo(days) {
   GmailApp.search(QUERY + " newer_than:" + d + "d", 0, 100).forEach(function (t) {
     t.getMessages().forEach(function (m) {
       var f = m.getFrom();
-      if (/agoda|trip\\.com|ctrip|guest\\.booking\\.com/i.test(f)) { msgs.push(m); return; }
+      if (/agoda|trip\\.com|ctrip|booking\\.com/i.test(f)) { msgs.push(m); return; }
       if (!/Booking/i.test(m.getSubject())) return;
       if (/ezcloud/i.test(f) || m.getBody().indexOf("no-reply@ezcloud.vn") >= 0) msgs.push(m);
     });

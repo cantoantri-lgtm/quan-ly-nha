@@ -265,3 +265,25 @@ export function parseGuestMsg(sender: string | null, subject: string, html: stri
   const code = flat.match(/\b(1\d{15})\b/)?.[1] ?? null;
   return msg ? { channel: "Trip.com", code, guest, text: msg.slice(0, 1500) } : null;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Email trực tiếp của Booking.com báo huỷ (SQL 169)
+//  - "Booking.com - Đặt phòng đã hủy! (5683315464, Chủ Nhật, 29 tháng 11, 2026)" từ noreply@booking.com
+//  - "Quý vị có khách yêu cầu hủy miễn phí" từ <số đơn>-…@property.booking.com, thân có "Mã số đặt phòng: <số>"
+// Email Booking.com khác (hoá đơn, sao kê, hợp đồng…): bỏ qua.
+export type BookingCancel = { code: string; request: boolean };
+
+export function isBookingDirect(sender: string | null) {
+  return /@(?:property\.)?booking\.com|noreply@booking\.com/i.test(sender ?? "") && !/guest\.booking\.com/i.test(sender ?? "");
+}
+
+export function parseBookingCancel(sender: string | null, subject: string, html: string | null, text: string | null): BookingCancel | null {
+  const request = /yêu cầu h[uủ]y|yêu cầu huỷ|cancellation request|wants to cancel/i.test(subject);
+  const done = /Đặt phòng đã h[uủ]y|đặt phòng đã huỷ|booking (?:has been )?cancel|cancellation\s*[—-]/i.test(subject);
+  if (!request && !done) return null;
+  const flat = lines(text && text.length > 40 ? text : html ? htmlToText(html) : (text ?? "")).join(" ");
+  const code = subject.match(/\((\d{8,12})\s*,/)?.[1] ?? flat.match(/Mã số đặt phòng\s*:\s*(\d{8,12})/i)?.[1]
+    ?? flat.match(/(?:Cancellation|Booking number|Reservation)\s*[—:-]?\s*(\d{8,12})/i)?.[1]
+    ?? (sender ?? "").match(/(\d{8,12})-[^@]*@property\.booking\.com/i)?.[1] ?? null;
+  return code ? { code, request: request && !done } : null;
+}

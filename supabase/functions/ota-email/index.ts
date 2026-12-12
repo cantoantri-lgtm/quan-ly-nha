@@ -5,8 +5,9 @@
 //   {action:"push", messages:[{id, date, from, subject, html, text}]} → lưu email gốc, đọc, cập nhật ota_bookings
 //   {action:"reparse"}                     → đọc lại toàn bộ email đã lưu (khi sửa bộ đọc)
 // SQL 168: còn đọc gợi ý cách thanh toán (pay_hint) và tin nhắn khách Booking.com / Trip.com (guest_msgs).
+// SQL 169: email Booking.com báo huỷ / khách xin huỷ miễn phí → huỷ đặt phòng (đơn lưu trú chưa nhận phòng huỷ theo).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { isGuestMsg, parseEzcloud, parseGuestMsg, parseTrip, tripKind, type GuestMsg, type Parsed, type TripParsed } from "./parse.ts";
+import { isBookingDirect, isGuestMsg, parseBookingCancel, parseEzcloud, parseGuestMsg, parseTrip, tripKind, type BookingCancel, type GuestMsg, type Parsed, type TripParsed } from "./parse.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -140,6 +141,19 @@ async function applyMsg(g: GuestMsg, m: Inbox) {
 }
 type Msg2 = { at: string; who: string | null; text: string; gid: string; ch: string };
 
+/** Huỷ đặt phòng theo email Booking.com. Đơn đã huỷ hoặc có email mới hơn (đổi đơn sau đó) thì bỏ qua. */
+async function applyCancel(c: BookingCancel, m: Inbox) {
+  const cur = await findBooking(c.code);
+  if (!cur) return { code: null, skipped: true };
+  if (cur.status === "huy" || (cur.last_email_at && new Date(cur.last_email_at) > new Date(m.received_at))) return { code: cur.code, skipped: true };
+  const { error } = await db.from("ota_bookings").update({
+    status: "huy", cancelled_at: m.received_at, last_email_at: m.received_at, last_gmail_id: m.gmail_id,
+    status_text: c.request ? "Khách xin huỷ miễn phí (Booking.com): nhớ trả lời trên Booking.com" : "Booking.com báo huỷ",
+  }).eq("id", cur.id);
+  if (error) throw error;
+  return { code: cur.code, skipped: false };
+}
+
 async function processRows(rows: Inbox[]) {
   const { data: conn } = await db.from("ota_connect").select("building_id").eq("id", 1).single();
   rows.sort((a, b) => a.received_at.localeCompare(b.received_at));
@@ -151,6 +165,13 @@ async function processRows(rows: Inbox[]) {
         const g = parseGuestMsg(m.sender, m.subject, m.body_html, m.body_text);
         if (!g) err = "Không đọc được nội dung tin nhắn";
         else { code = await applyMsg(g, m); if (!code) err = "Tin nhắn chưa ghép được với đặt phòng nào"; else out.read++; }
+        await db.from("ota_inbox").update({ booking_code: code, parse_error: err }).eq("gmail_id", m.gmail_id);
+        continue;
+      }
+      if (isBookingDirect(m.sender)) {
+        // email Booking.com không phải báo huỷ (hoá đơn, sao kê, hợp đồng…): bỏ qua, không báo lỗi
+        const c = parseBookingCancel(m.sender, m.subject, m.body_html, m.body_text);
+        if (c) { const r = await applyCancel(c, m); code = r.code; out.read++; if (r.skipped) out.skipped++; else out.bookings++; if (!r.code) err = "Không có đặt phòng " + c.code + " trong app"; }
         await db.from("ota_inbox").update({ booking_code: code, parse_error: err }).eq("gmail_id", m.gmail_id);
         continue;
       }
