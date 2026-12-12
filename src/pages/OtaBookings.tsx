@@ -14,6 +14,7 @@ type Booking = {
   id: string; code: string; ota: string | null; hotel: string | null; status: "moi" | "sua" | "huy"; status_text: string | null;
   guest_name: string | null; guest_email: string | null; checkin: string | null; checkout: string | null;
   guests: number | null; rooms: number | null; nights: number | null; room_lines: RoomLine[];
+  staff_cancelled_at?: string | null; staff_cancel_reason?: string | null;
   subtotal: number | null; discount: number | null; total: number | null; commission: number | null; currency: string;
   note: string | null; booked_at: string | null; cancelled_at: string | null; last_email_at: string | null;
   building_id: string | null; room_id: string | null; staff_note: string | null;
@@ -84,7 +85,17 @@ export default function OtaBookings() {
 function Card({ b, admin, buildings, rooms, onSaved }: { b: Booking; admin: boolean; buildings: Building[]; rooms: Room[]; onSaved: () => void }) {
   const { toast } = useSession();
   const [note, setNote] = useState(b.staff_note ?? "");
+  const [why, setWhy] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   useEffect(() => setNote(b.staff_note ?? ""), [b.staff_note]);
+  async function cancel() {
+    if (!window.confirm(`Huỷ đặt phòng của ${b.guest_name ?? "khách"} (mã ${b.code})?`)) return;
+    setBusy(true);
+    const { error } = await supabase.rpc("ota_booking_cancel", { p_booking: b.id, p_reason: (why ?? "").trim() });
+    setBusy(false);
+    if (error) { toast(friendlyError(error)); return; }
+    toast("Đã huỷ đặt phòng."); setWhy(null); onSaved();
+  }
   const bld = buildings.find((x) => x.id === b.building_id);
   const room = rooms.find((x) => x.id === b.room_id);
   const roomOpts = useMemo(() => [["none", "Chưa xếp phòng"] as const, ...rooms.filter((r) => r.building_id === b.building_id).map((r) => [r.id, `Phòng ${r.code}`] as const)], [rooms, b.building_id]);
@@ -117,6 +128,7 @@ function Card({ b, admin, buildings, rooms, onSaved }: { b: Booking; admin: bool
         {b.ota ?? "OTA"} · mã {b.code}{b.status_text ? ` · ${b.status_text}` : ""}
         {b.status === "huy" && b.cancelled_at ? ` · huỷ lúc ${dt(b.cancelled_at)}` : b.booked_at ? ` · đặt lúc ${dt(b.booked_at)}` : ""}
       </p>
+      {b.staff_cancelled_at && b.staff_cancel_reason ? <p className="small" style={{ margin: 0 }}>Lý do huỷ trên app: {b.staff_cancel_reason}</p> : null}
       {b.staff_note && !admin ? <p className="small" style={{ margin: 0 }}>Ghi chú: {b.staff_note}</p> : null}
 
       <details>
@@ -149,6 +161,15 @@ function Card({ b, admin, buildings, rooms, onSaved }: { b: Booking; admin: bool
             <input className="input" style={{ flex: 1 }} value={note} placeholder="Ghi chú nội bộ (giờ đến, yêu cầu…)" aria-label="Ghi chú nội bộ" onChange={(e) => setNote(e.target.value)} />
             <button type="button" className="btn secondary" disabled={note === (b.staff_note ?? "")} onClick={() => void save({ staff_note: note.trim() || null }, "Đã lưu ghi chú.")}>Lưu</button>
           </div>
+          {b.status !== "huy" ? (why === null ? (
+            <button type="button" className="btn ghost sm" style={{ alignSelf: "flex-start", color: "var(--danger)" }} onClick={() => setWhy("")}>Huỷ đặt phòng</button>
+          ) : (
+            <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+              <input className="input" style={{ flex: 1 }} value={why} maxLength={300} placeholder="Lý do huỷ, vd. khách không đến, đơn thử" aria-label="Lý do huỷ" onChange={(e) => setWhy(e.target.value)} />
+              <button type="button" className="btn" style={{ background: "var(--danger)" }} disabled={busy || why.trim().length < 5} onClick={() => void cancel()}>Huỷ</button>
+              <button type="button" className="btn ghost" disabled={busy} onClick={() => setWhy(null)}>Thôi</button>
+            </div>
+          )) : null}
         </div>
       ) : null}
     </div>

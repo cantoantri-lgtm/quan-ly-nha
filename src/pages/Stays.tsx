@@ -202,6 +202,7 @@ function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay: Stay; 
   const [checkingIn, setCheckingIn] = useState(false);
   const [amt, setAmt] = useState(""); const [why, setWhy] = useState("");
   const [linked, setLinked] = useState<GuestRow[]>([]);
+  const [cancelWhy, setCancelWhy] = useState<string | null>(null);
   useEffect(() => { void buildingBank(s.building_id).then(setBank); }, [s.building_id]);
   useEffect(() => {
     supabase.rpc("stay_guest_list", { p_stay: s.id }).then(({ data }) => {
@@ -353,6 +354,23 @@ function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay: Stay; 
               <div className="row">
                 <button type="button" className="btn" disabled={busy} onClick={() => void checkin()}>{busy ? "Đang lưu…" : "Xác nhận nhận phòng"}</button>
                 <button type="button" className="btn ghost" disabled={busy} onClick={() => setCheckingIn(false)}>Huỷ</button>
+              </div>
+            </section>
+          )
+        ) : null}
+
+        {canOp && (s.status === "cho_xep" || s.status === "da_xep") && s.paid_status !== "da_thu" && !checkingIn ? (
+          cancelWhy === null ? (
+            <button type="button" className="btn ghost sm" style={{ alignSelf: "flex-start", color: "var(--danger)" }} disabled={busy} onClick={() => setCancelWhy("")}>Huỷ đơn</button>
+          ) : (
+            <section className="card stack" style={{ padding: 12, gap: 8 }} aria-label="Huỷ đơn">
+              <b>Huỷ đơn lưu trú</b>
+              <span className="small muted">Đơn huỷ không còn hiện trong lịch phòng và danh sách chờ.{s.source !== "truc_tiep" ? " Đặt phòng OTA gốc cũng chuyển Đã huỷ; nhớ huỷ trên ezCloud / OTA nếu cần." : ""}</span>
+              <input className="input" placeholder="Lý do huỷ, vd. khách không đến, đặt nhầm" value={cancelWhy} maxLength={300} onChange={(e) => setCancelWhy(e.target.value)} aria-label="Lý do huỷ" />
+              <div className="row">
+                <button type="button" className="btn" style={{ background: "var(--danger)" }} disabled={busy || cancelWhy.trim().length < 5}
+                  onClick={() => window.confirm(`Huỷ đơn của ${s.guest_name}?`) && void run(() => supabase.rpc("stay_cancel", { p_stay: s.id, p_reason: cancelWhy.trim() }), "Đã huỷ đơn.", () => onClose())}>Xác nhận huỷ</button>
+                <button type="button" className="btn ghost" disabled={busy} onClick={() => setCancelWhy(null)}>Không huỷ</button>
               </div>
             </section>
           )
