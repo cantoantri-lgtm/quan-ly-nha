@@ -187,7 +187,9 @@ function StayList({ stays, rooms, onOpen }: { stays: Stay[]; rooms: StayRoom[]; 
 }
 
 /* ---------- Chi tiết đơn: xếp phòng, thu tiền, nhận / trả phòng ---------- */
-type Guest = { key: number; name: string; idType: IdType; idNo: string; nationality: string; photos: Record<string, File | null> };
+/** tid: khách đã gắn với đơn từ lúc đặt phòng (SQL 160), chỉ cần bổ sung ảnh giấy tờ nếu thiếu */
+type Guest = { key: number; name: string; idType: IdType; idNo: string; nationality: string; photos: Record<string, File | null>; tid?: string; tail?: string; hasPhotos?: boolean };
+type GuestRow = { tenant_id: string; full_name: string; id_type: IdType; id_tail: string; nationality: string | null; has_photos: boolean };
 let gseq = 0;
 const newGuest = (name = ""): Guest => ({ key: ++gseq, name, idType: "cccd", idNo: "", nationality: "", photos: {} });
 
@@ -199,7 +201,15 @@ function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay: Stay; 
   const [consent, setConsent] = useState(false);
   const [checkingIn, setCheckingIn] = useState(false);
   const [amt, setAmt] = useState(""); const [why, setWhy] = useState("");
+  const [linked, setLinked] = useState<GuestRow[]>([]);
   useEffect(() => { void buildingBank(s.building_id).then(setBank); }, [s.building_id]);
+  useEffect(() => {
+    supabase.rpc("stay_guest_list", { p_stay: s.id }).then(({ data }) => {
+      const rows = (data as GuestRow[] | null) ?? [];
+      setLinked(rows);
+      if (rows.length) setGuests(rows.map((r) => ({ key: ++gseq, name: r.full_name, idType: r.id_type, idNo: "", nationality: r.nationality ?? "", photos: {}, tid: r.tenant_id, tail: r.id_tail, hasPhotos: r.has_photos })));
+    });
+  }, [s.id, s.status]);
   const roomCode = rooms.find((r) => r.id === s.room_id)?.code;
   const roomOpts = rooms.map((r) => [r.id, `Phòng ${r.code}${r.room_type ? ` · ${r.room_type}` : ""}`] as [string, string]);
   const needPay = s.paid_status !== "da_thu" && s.pay_mode !== "nen_tang" && s.status !== "huy";
@@ -216,6 +226,11 @@ function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay: Stay; 
   async function checkin() {
     for (const [i, g] of guests.entries()) {
       const who = `Khách ${i + 1}${g.name.trim() ? ` (${g.name.trim()})` : ""}`;
+      if (g.tid) {
+        const miss = g.hasPhotos ? [] : ID_PHOTOS[g.idType].filter((p) => p.required && !g.photos[p.label]);
+        if (miss.length) return toast(`${who}: cần ảnh ${ID_NAME[g.idType]} ${miss.map((p) => p.text.toLowerCase()).join(", ")}.`);
+        continue;
+      }
       if (g.name.trim().length < 2) return toast(`${who}: nhập họ tên.`);
       const id = normId(g.idType, g.idNo); const bad = idError(g.idType, id);
       if (bad) return toast(`${who}: ${bad}.`);
@@ -227,6 +242,14 @@ function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay: Stay; 
     setBusy(true);
     const ids: string[] = [];
     for (const g of guests) {
+      if (g.tid) {
+        for (const ph of ID_PHOTOS[g.idType]) {
+          const f = g.photos[ph.label]; if (!f) continue;
+          try { await uploadFile({ kind: "cccd", buildingId: s.building_id, tenantId: g.tid }, f, { label: ph.label }); }
+          catch (e) { setBusy(false); return toast(`Chưa tải được ảnh giấy tờ của ${g.name.trim()}: ${friendlyError(e)}`); }
+        }
+        ids.push(g.tid); continue;
+      }
       const t = await supabase.from("tenants").insert({
         building_id: s.building_id, full_name: g.name.trim(), id_number: normId(g.idType, g.idNo), id_type: g.idType,
         nationality: g.idType === "passport" ? g.nationality.trim() : null, cccd_consent_at: new Date().toISOString(),
@@ -254,6 +277,7 @@ function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay: Stay; 
           <div>Tiền phòng <b>{vnd(s.amount)}</b>{s.commission ? <span className="muted"> · hoa hồng OTA {vnd(s.commission)}</span> : null}</div>
           <div className="small">{PAY_MODE_LABEL[s.pay_mode]} · {s.paid_status === "da_thu" ? <b style={{ color: "var(--s-done)" }}>Đã thu</b> : <b style={{ color: "var(--late)" }}>Chưa thu</b>}</div>
           {s.guest_phone ? <div className="small muted">SĐT: {s.guest_phone}</div> : null}
+          {linked.length ? <div className="small muted">Giấy tờ: {linked.map((g) => `${g.full_name} · ${ID_NAME[g.id_type]} ···${g.id_tail}${g.has_photos ? "" : " (chưa có ảnh)"}`).join("; ")}</div> : null}
           {s.note ? <div className="small muted">{s.note}</div> : null}
         </div>
 
@@ -298,8 +322,12 @@ function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay: Stay; 
                 <fieldset key={g.key} className="occ-person stack">
                   <legend className="row" style={{ justifyContent: "space-between", width: "100%", flexWrap: "nowrap" }}>
                     <b>Khách {i + 1}</b>
-                    {guests.length > 1 ? <button type="button" className="btn ghost sm" onClick={() => setGuests(guests.filter((x) => x.key !== g.key))}>Bỏ</button> : null}
+                    {guests.length > 1 && !g.tid ? <button type="button" className="btn ghost sm" onClick={() => setGuests(guests.filter((x) => x.key !== g.key))}>Bỏ</button> : null}
                   </legend>
+                  {g.tid ? (
+                    <div className="small">{g.name} · {ID_NAME[g.idType]} ···{g.tail}{g.idType === "passport" && g.nationality ? ` · ${g.nationality}` : ""}
+                      <span className="muted">{g.hasPhotos ? " · đã có ảnh giấy tờ" : " · nhập lúc đặt phòng, cần chụp ảnh giấy tờ"}</span></div>
+                  ) : <>
                   <label className="field"><span>Họ tên *</span><input className="input" value={g.name} onChange={(e) => setG(g.key, { name: e.target.value })} /></label>
                   <label className="field"><span>Giấy tờ</span><Combo value={g.idType} options={ID_TYPES} label={`Giấy tờ khách ${i + 1}`} onChange={(k) => setG(g.key, { idType: k, idNo: "", photos: {} })} /></label>
                   <div className="row" style={{ alignItems: "flex-start" }}>
@@ -308,12 +336,13 @@ function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay: Stay; 
                       <input className="input num" autoCapitalize="characters" inputMode={g.idType === "passport" ? "text" : "numeric"} value={g.idNo}
                         onChange={(e) => setG(g.key, { idNo: g.idType === "passport" ? e.target.value.toUpperCase() : e.target.value.replace(/[^\d\s]/g, "") })} /></label>
                   </div>
-                  <div className="row" style={{ alignItems: "flex-start" }}>
+                  </>}
+                  {g.tid && g.hasPhotos ? null : <div className="row" style={{ alignItems: "flex-start" }}>
                     {ID_PHOTOS[g.idType].map((ph) => (
                       <label key={ph.label} className="field" style={{ flex: "1 1 150px" }}><span>Ảnh {ph.text.toLowerCase()}{ph.required ? " *" : " (nếu có)"}</span>
                         <input className="input" type="file" accept="image/*" capture="environment" onChange={(e) => setG(g.key, { photos: { ...g.photos, [ph.label]: e.target.files?.[0] ?? null } })} /></label>
                     ))}
-                  </div>
+                  </div>}
                 </fieldset>
               ))}
               <button type="button" className="btn secondary sm" onClick={() => setGuests([...guests, newGuest()])}>+ Thêm khách</button>
@@ -354,6 +383,7 @@ function NewStay({ bid, rooms, types, onClose, onCreated }: { bid: string; rooms
   const [cin, setCin] = useState(today);
   const [cout, setCout] = useState(addDaysISO(today, 1));
   const [name, setName] = useState(""); const [phone, setPhone] = useState(""); const [n, setN] = useState("1"); const [note, setNote] = useState("");
+  const [idType, setIdType] = useState<IdType>("cccd"); const [idNo, setIdNo] = useState(""); const [nat, setNat] = useState(""); const [ok, setOk] = useState(false);
   const [busy, setBusy] = useState(false);
   const r = rooms.find((x) => x.id === room);
   const price = types.find((t) => t.id === r?.room_type_id)?.nightly_price ?? null;
@@ -362,8 +392,13 @@ function NewStay({ bid, rooms, types, onClose, onCreated }: { bid: string; rooms
     if (!room) return toast("Chọn phòng.");
     if (nights < 1) return toast("Ngày trả phòng phải sau ngày nhận phòng.");
     if (name.trim().length < 2) return toast("Nhập tên khách.");
+    const id = normId(idType, idNo), bad = idError(idType, id);
+    if (bad) return toast(`Giấy tờ khách: ${bad}.`);
+    if (idType === "passport" && !nat.trim()) return toast("Nhập quốc tịch của khách.");
+    if (!ok) return toast("Cần tích xác nhận khách đồng ý cho lưu số giấy tờ.");
     setBusy(true);
-    const { data, error } = await supabase.rpc("stay_create_direct", { p_building: bid, p_room: room, p_checkin: cin, p_checkout: cout, p_guest_name: name.trim(), p_phone: phone.trim() || null, p_guests: Number(n) || 1, p_note: note.trim() || null });
+    const { data, error } = await supabase.rpc("stay_create_direct", { p_building: bid, p_room: room, p_checkin: cin, p_checkout: cout, p_guest_name: name.trim(), p_phone: phone.trim() || null, p_guests: Number(n) || 1, p_note: note.trim() || null,
+      p_id_type: idType, p_id_number: id, p_nationality: idType === "passport" ? nat.trim() : null });
     setBusy(false);
     if (error) return toast(friendlyError(error));
     const d = data as { id: string; overlaps: number };
@@ -379,7 +414,15 @@ function NewStay({ bid, rooms, types, onClose, onCreated }: { bid: string; rooms
           <label className="field" style={{ flex: 1 }}><span>Nhận phòng *</span><input className="input" type="date" value={cin} min={addDaysISO(today, -1)} onChange={(e) => setCin(e.target.value)} /></label>
           <label className="field" style={{ flex: 1 }}><span>Trả phòng *</span><input className="input" type="date" value={cout} min={addDaysISO(cin, 1)} onChange={(e) => setCout(e.target.value)} /></label>
         </div>
-        <label className="field"><span>Tên khách *</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="field"><span>Tên khách (theo giấy tờ) *</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <div className="row" style={{ alignItems: "flex-start" }}>
+          <label className="field" style={{ flex: "1 1 160px" }}><span>Giấy tờ *</span>
+            <Combo id="ns-idtype" value={idType} options={ID_TYPES} label="Loại giấy tờ" onChange={(k) => { setIdType(k); setIdNo(""); }} /></label>
+          <label className="field" style={{ flex: "1 1 160px" }}><span>Số {ID_NAME[idType]} *</span>
+            <input className="input num" autoCapitalize="characters" inputMode={idType === "passport" ? "text" : "numeric"} value={idNo}
+              onChange={(e) => setIdNo(idType === "passport" ? e.target.value.toUpperCase() : e.target.value.replace(/[^\d\s]/g, ""))} /></label>
+          {idType === "passport" ? <label className="field" style={{ flex: "1 1 160px" }}><span>Quốc tịch *</span><input className="input" value={nat} maxLength={60} onChange={(e) => setNat(e.target.value)} /></label> : null}
+        </div>
         <div className="row">
           <label className="field" style={{ flex: 2 }}><span>Số điện thoại (không bắt buộc)</span><input className="input" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
           <label className="field" style={{ flex: 1 }}><span>Số khách</span><input className="input num" inputMode="numeric" value={n} onChange={(e) => setN(e.target.value.replace(/\D/g, ""))} /></label>
@@ -390,7 +433,11 @@ function NewStay({ bid, rooms, types, onClose, onCreated }: { bid: string; rooms
             : price == null ? <span className="small" style={{ color: "var(--late)" }}>Loại phòng {r?.room_type ?? ""} chưa có giá đêm. Leader sale nhập ở mục Bảng giá đêm.</span>
             : <span>{vnd(price)} × {nights} đêm = <b>{vnd(price * nights)}</b> <span className="muted small">(giá theo bảng giá đêm, sale không sửa)</span></span>}
         </div>
-        <p className="small muted" style={{ margin: 0 }}>Khách trực tiếp chuyển khoản đủ tiền trước khi nhận phòng.</p>
+        <label className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
+          <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} style={{ marginTop: 4 }} />
+          <span className="small">Khách đồng ý để công ty lưu số CCCD / hộ chiếu nhằm quản lý lưu trú và khai báo lưu trú.</span>
+        </label>
+        <p className="small muted" style={{ margin: 0 }}>Khách trực tiếp chuyển khoản đủ tiền trước khi nhận phòng. Lúc nhận phòng chụp ảnh giấy tờ của từng khách.</p>
         <button type="button" className="btn" disabled={busy || price == null} onClick={() => void save()}>{busy ? "Đang lưu…" : "Tạo đơn"}</button>
       </div>
     </Sheet>
