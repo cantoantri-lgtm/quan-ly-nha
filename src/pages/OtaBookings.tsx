@@ -69,7 +69,7 @@ export default function OtaBookings() {
           {admin ? <button type="button" className="chip" aria-pressed={view === "ket_noi"} onClick={() => setView("ket_noi")}>Kết nối Gmail</button> : null}
         </div>
         {view === "ket_noi" ? <Connect buildings={buildings} onChanged={load} /> : rows === null ? <div className="loading">Đang tải…</div> : !list.length ? (
-          <Empty title="Chưa có đặt phòng">Đặt phòng mới trên Booking.com sẽ tự hiện ở đây khoảng 5 phút sau khi ezCloud gửi email.</Empty>
+          <Empty title="Chưa có đặt phòng">Đặt phòng mới trên Booking.com, Trip.com sẽ tự hiện ở đây khoảng 5 phút sau khi có email.</Empty>
         ) : (
           <>
             <p className="small muted" style={{ margin: 0 }}>{list.length} đặt phòng · {list.reduce((s, x) => s + (x.nights ?? 0), 0)} đêm · tổng {vnd(list.reduce((s, x) => s + (x.status === "huy" ? 0 : x.total ?? 0), 0))}</p>
@@ -157,7 +157,7 @@ function Card({ b, admin, buildings, rooms, onSaved }: { b: Booking; admin: bool
 
 function script(token: string) {
   return `// Neo Nestly: gửi email đặt phòng ezCloud, Agoda, Trip.com trong Gmail này về app quản lý.
-// Chạy hàm caiDat một lần. Sau đó Google tự chạy 5 phút một lần.
+// Chạy hàm caiDat một lần. Sau đó Google tự chạy 5 phút một lần, mỗi lần quét email 7 ngày gần nhất.
 const API = "${API}";
 const TOKEN = "${token}";
 const QUERY = '(from:no-reply@ezcloud.vn OR "no-reply@ezcloud.vn" OR from:agoda.com OR from:trip.com OR from:ctrip.com)';
@@ -169,7 +169,7 @@ function caiDat() {
 }
 
 function dongBo(days) {
-  var d = typeof days === "number" ? days : 3;
+  var d = typeof days === "number" ? days : 7;
   var msgs = [];
   GmailApp.search(QUERY + " newer_than:" + d + "d", 0, 100).forEach(function (t) {
     t.getMessages().forEach(function (m) {

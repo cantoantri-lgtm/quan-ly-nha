@@ -145,3 +145,70 @@ export function parseEzcloud(subject: string, html: string | null, text: string 
     total: amt("Tổng tiền"), commission: amt("Hoa hồng"), currency,
   };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Trip.com eBooking (noreply_htl@trip.com, auto_reservation@trip.com, Lodgingsupport@trip.com)
+// Mẫu: "Booking no. #<số># accepted" (đơn mới), "Modification request accepted (booking no. #<số>#)" (đổi),
+// "Cancellation request accepted (booking no. #<số>#)" (huỷ). Email khác (kích hoạt tài khoản, nhắc xác nhận,
+// yêu cầu đổi chờ duyệt, trả lời yêu cầu đặc biệt…) bỏ qua.
+// Cùng đơn này ezCloud cũng gửi với mã "<số>_OW8C40": index.ts ghép theo số đơn, không tạo đơn trùng.
+// Tiền: email nhận đơn có giá phòng sau giảm (Final room rate) và tiền về (Your payout): doanh thu = giá phòng,
+// hoa hồng = giá phòng − tiền về. Email đổi / huỷ chỉ có tiền về (Total Net Rate / Booking Amount): net.
+
+export type TripParsed = Parsed & { net: number | null };
+const MON: Record<string, string> = { jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06", jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12" };
+const num = (s: string | undefined | null) => (s == null ? null : Math.round(Number(s.replace(/,/g, ""))) || 0);
+
+export function tripKind(subject: string): Parsed["kind"] | null {
+  if (/^\s*Booking no\.?\s*#\d+#\s*accepted/i.test(subject)) return "moi";
+  if (/^\s*Modification request accepted/i.test(subject)) return "sua";
+  if (/^\s*Cancellation request accepted|canceled booking|cancelled booking/i.test(subject)) return "huy";
+  return null;
+}
+
+/** null: không phải email đặt phòng (bỏ qua, không báo lỗi) */
+export function parseTrip(subject: string, html: string | null, text: string | null): TripParsed | null {
+  const kind = tripKind(subject);
+  if (!kind) return null;
+  const L = lines(text && text.length > 200 ? text : html ? htmlToText(html) : (text ?? ""));
+  const flat = L.join(" ");
+  const code = subject.match(/#(\d{8,20})#/)?.[1] ?? flat.match(/Reservation no\.?\s*(\d{8,20})/i)?.[1];
+  if (!code) return null;
+
+  // phần "New Booking" của email đổi đơn là thông tin sau khi đổi: lấy lần xuất hiện cuối
+  const lastMatch = (re: RegExp) => { let m: RegExpExecArray | null, last: RegExpExecArray | null = null; const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g"); while ((m = g.exec(flat))) last = m; return last; };
+  const per = lastMatch(/Staying period:?\s*([A-Za-z]{3})[a-z]*\s+(\d{1,2}),\s*(\d{4})\s*[-–]\s*([A-Za-z]{3})[a-z]*\s+(\d{1,2}),\s*(\d{4})\s*\|\s*(\d+)\s*night/i);
+  const d = (mo: string, dd: string, y: string) => { const m = MON[mo.toLowerCase()]; return m ? `${y}-${m}-${dd.padStart(2, "0")}` : null; };
+  const checkin = per ? d(per[1], per[2], per[3]) : null;
+  const checkout = per ? d(per[4], per[5], per[6]) : null;
+
+  const gi = L.findIndex((l) => /^Guest Name:?$/i.test(l));
+  const guest_name = gi >= 0 && L[gi + 1] ? L[gi + 1].slice(0, 120) : (flat.match(/Guest Name:?\s*([^\n]+?)\s+(?:Booking Amount|Room Type)/i)?.[1] ?? null);
+  const rtRaw = lastMatch(/Room Type:?\s*(.+?)\s*\|\s*(\d+)\s*room\(s\)/i);
+  const room_type = rtRaw ? rtRaw[1].replace(/\s+(?:Flexible|Non-?refundable|Free cancellation|Standard|Room Only|Breakfast|Prepay)\b.*$/i, "").trim().slice(0, 120) : null;
+  const rate_plan = rtRaw ? rtRaw[1].slice((room_type ?? "").length).replace(/^[\s-]+/, "").slice(0, 160) || null : null;
+  const rooms = rtRaw ? +rtRaw[2] : null;
+  const adults = flat.match(/Guests \(estimated\):?\s*(\d+)\s*adult/i)?.[1];
+
+  let total: number | null = null, commission: number | null = null, net: number | null = null;
+  if (kind === "moi") {
+    const fin = flat.match(/Final room rate \(incl\. taxes and fees\)\s*([\d.,]+)/i)?.[1];
+    const pay = flat.match(/Your payout\s*VND\s*([\d.,]+)/i)?.[1];
+    net = num(pay);
+    total = num(fin) ?? net;
+    commission = total != null && net != null ? Math.max(0, total - net) : null;
+  } else {
+    net = num(lastMatch(/(?:Booking Amount|Total Net Rate)\s*(?:VND\s*[\d.,]+\s*)?VND\s*([\d.,]+)/i)?.[1] ?? lastMatch(/Booking Amount\s*VND\s*([\d.,]+)/i)?.[1]);
+    total = net; commission = null;
+  }
+  const note = flat.match(/Message from guest:\s*(.+?)\s+(?:The guest's original|View\s*<|Cancellation Policy)/i)?.[1]?.slice(0, 1000) ?? null;
+
+  return {
+    kind, code, ota: "Trip.com", hotel: flat.match(/(?:^|\s)(Neo Nestly[^.|]*?Hotel)\b/i)?.[1] ?? null,
+    status_text: kind === "moi" ? "Trip.com: đã nhận đơn" : kind === "huy" ? "Trip.com: đã huỷ" : "Trip.com: đã đổi đơn",
+    guest_name, guest_email: null, checkin, checkout,
+    guests: adults ? +adults : null, rooms, nights: per ? +per[7] : null, booked_at: null, note,
+    room_lines: room_type ? [{ room_type, room_code: null, rate_plan, guest: guest_name, adults: adults ? +adults : null, children: null, infants: null, nights: [] }] : [],
+    subtotal: null, fees: null, discount: null, total, commission, currency: "VND", net,
+  };
+}
