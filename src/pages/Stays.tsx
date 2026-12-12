@@ -8,7 +8,7 @@ import { ID_NAME, ID_PHOTOS, ID_TYPES, idError, normId, type IdType } from "../l
 import { uploadFile } from "../lib/files";
 import { saveWorkbook } from "../lib/xlsx";
 import { buildingBank, NO_BANK_MSG, type PaySettings } from "../lib/vietqr";
-import { coversNight, PAY_MODE_LABEL, SRC_LABEL, STATUS_LABEL, type Stay, type StayRoom, type StayType } from "../lib/stays";
+import { checkinPending, coversNight, OTA_PAY_OPTS, PAY_MODE_LABEL, SRC_LABEL, STATUS_LABEL, type PayMode, type Stay, type StayRoom, type StayType } from "../lib/stays";
 import { Combo, Empty, Sheet, TopBar } from "../components/ui";
 import PayQR from "../components/PayQR";
 import "../rooms.css";
@@ -178,6 +178,7 @@ function StayList({ stays, rooms, onOpen }: { stays: Stay[]; rooms: StayRoom[]; 
             <span className={`tag ${s.paid_status === "da_thu" ? "st-ok" : s.pay_mode === "nen_tang" ? "" : "st-late"}`}>
               {s.paid_status === "da_thu" ? "Đã thu" : s.pay_mode === "nen_tang" ? "Nền tảng thu" : "Chưa thu"}</span>
           </div>
+          {checkinPending(s) ? <div className="small" style={{ color: "var(--late)" }}>Chưa hoàn tất nhận phòng (giấy tờ / tiền)</div> : null}
           <div className="small">{dow(s.checkin)} {ddmm(s.checkin)} → {dow(s.checkout)} {ddmm(s.checkout)} · {s.nights} đêm · {s.guests} khách</div>
           <div className="small">{code(s.room_id) ? `Phòng ${code(s.room_id)}` : "Chưa xếp phòng"} · {STATUS_LABEL[s.status]} · {SRC_LABEL[s.source]} · <b>{vnd(s.amount)}</b></div>
         </button>
@@ -193,13 +194,13 @@ type GuestRow = { tenant_id: string; full_name: string; id_type: IdType; id_tail
 let gseq = 0;
 const newGuest = (name = ""): Guest => ({ key: ++gseq, name, idType: "cccd", idNo: "", nationality: "", photos: {} });
 
-function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay: Stay; rooms: StayRoom[]; canOp: boolean; onClose: () => void; onChanged: () => Promise<void> | void }) {
+export function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay: Stay; rooms: StayRoom[]; canOp: boolean; onClose: () => void; onChanged: () => Promise<void> | void }) {
   const { toast, isLeadUp } = useSession();
   const [busy, setBusy] = useState(false);
   const [bank, setBank] = useState<PaySettings | null | undefined>(undefined);
   const [guests, setGuests] = useState<Guest[]>([newGuest(s.guest_name)]);
   const [consent, setConsent] = useState(false);
-  const [checkingIn, setCheckingIn] = useState(false);
+  const [payMode, setPayMode] = useState<PayMode>(s.pay_mode === "nen_tang" ? "nen_tang" : "tai_quay");
   const [amt, setAmt] = useState(""); const [why, setWhy] = useState("");
   const [linked, setLinked] = useState<GuestRow[]>([]);
   const [cancelWhy, setCancelWhy] = useState<string | null>(null);
@@ -210,10 +211,20 @@ function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay: Stay; 
       setLinked(rows);
       if (rows.length) setGuests(rows.map((r) => ({ key: ++gseq, name: r.full_name, idType: r.id_type, idNo: "", nationality: r.nationality ?? "", photos: {}, tid: r.tenant_id, tail: r.id_tail, hasPhotos: r.has_photos })));
     });
-  }, [s.id, s.status]);
+  }, [s.id, s.status, s.updated_at]);
   const roomCode = rooms.find((r) => r.id === s.room_id)?.code;
   const roomOpts = rooms.map((r) => [r.id, `Phòng ${r.code}${r.room_type ? ` · ${r.room_type}` : ""}`] as [string, string]);
   const needPay = s.paid_status !== "da_thu" && s.pay_mode !== "nen_tang" && s.status !== "huy";
+  const pending = checkinPending(s);
+  const guestsOk = linked.length > 0 && linked.every((g) => g.has_photos);
+  const moneyOk = s.pay_mode === "nen_tang" || s.paid_status === "da_thu";
+  const early = s.checkin > todayVN();
+  // đang chờ khách chuyển khoản lúc nhận phòng: hỏi lại máy chủ mỗi 8 giây để thấy tiền về (SePay)
+  useEffect(() => {
+    if (!pending || moneyOk) return;
+    const t = window.setInterval(() => void onChanged(), 8000);
+    return () => window.clearInterval(t);
+  }, [pending, moneyOk, onChanged]);
 
   async function run<T>(fn: () => PromiseLike<{ data: T; error: unknown }>, ok: string, after?: (d: T) => void) {
     setBusy(true);
@@ -265,7 +276,7 @@ function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay: Stay; 
       ids.push(t.data.id);
     }
     setBusy(false);
-    if (await run(() => supabase.rpc("stay_checkin", { p_stay: s.id, p_tenants: ids }), "Đã nhận phòng.")) setCheckingIn(false);
+    await run(() => supabase.rpc("stay_checkin", { p_stay: s.id, p_tenants: ids }), "Đã lưu giấy tờ khách.");
   }
 
   return (
@@ -313,53 +324,68 @@ function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay: Stay; 
         ) : null}
 
         {canOp && (s.status === "cho_xep" || s.status === "da_xep") ? (
-          !checkingIn ? (
-            <button type="button" className="btn" disabled={busy || !s.room_id || (s.pay_mode === "truoc" && s.paid_status !== "da_thu")} onClick={() => setCheckingIn(true)}>
-              Nhận phòng{!s.room_id ? " (xếp phòng trước)" : s.pay_mode === "truoc" && s.paid_status !== "da_thu" ? " (khách chuyển khoản trước)" : ""}</button>
-          ) : (
-            <section className="stack" aria-label="Giấy tờ khách">
-              <b>Giấy tờ từng khách lưu trú</b>
-              {guests.map((g, i) => (
-                <fieldset key={g.key} className="occ-person stack">
-                  <legend className="row" style={{ justifyContent: "space-between", width: "100%", flexWrap: "nowrap" }}>
-                    <b>Khách {i + 1}</b>
-                    {guests.length > 1 && !g.tid ? <button type="button" className="btn ghost sm" onClick={() => setGuests(guests.filter((x) => x.key !== g.key))}>Bỏ</button> : null}
-                  </legend>
-                  {g.tid ? (
-                    <div className="small">{g.name} · {ID_NAME[g.idType]} ···{g.tail}{g.idType === "passport" && g.nationality ? ` · ${g.nationality}` : ""}
-                      <span className="muted">{g.hasPhotos ? " · đã có ảnh giấy tờ" : " · nhập lúc đặt phòng, cần chụp ảnh giấy tờ"}</span></div>
-                  ) : <>
-                  <label className="field"><span>Họ tên *</span><input className="input" value={g.name} onChange={(e) => setG(g.key, { name: e.target.value })} /></label>
-                  <label className="field"><span>Giấy tờ</span><Combo value={g.idType} options={ID_TYPES} label={`Giấy tờ khách ${i + 1}`} onChange={(k) => setG(g.key, { idType: k, idNo: "", photos: {} })} /></label>
-                  <div className="row" style={{ alignItems: "flex-start" }}>
-                    {g.idType === "passport" ? <label className="field" style={{ flex: "1 1 150px" }}><span>Quốc tịch *</span><input className="input" value={g.nationality} onChange={(e) => setG(g.key, { nationality: e.target.value })} /></label> : null}
-                    <label className="field" style={{ flex: "1 1 150px" }}><span>Số {ID_NAME[g.idType]} *</span>
-                      <input className="input num" autoCapitalize="characters" inputMode={g.idType === "passport" ? "text" : "numeric"} value={g.idNo}
-                        onChange={(e) => setG(g.key, { idNo: g.idType === "passport" ? e.target.value.toUpperCase() : e.target.value.replace(/[^\d\s]/g, "") })} /></label>
-                  </div>
-                  </>}
-                  {g.tid && g.hasPhotos ? null : <div className="row" style={{ alignItems: "flex-start" }}>
-                    {ID_PHOTOS[g.idType].map((ph) => (
-                      <label key={ph.label} className="field" style={{ flex: "1 1 150px" }}><span>Ảnh {ph.text.toLowerCase()}{ph.required ? " *" : " (nếu có)"}</span>
-                        <input className="input" type="file" accept="image/*" capture="environment" onChange={(e) => setG(g.key, { photos: { ...g.photos, [ph.label]: e.target.files?.[0] ?? null } })} /></label>
-                    ))}
-                  </div>}
-                </fieldset>
-              ))}
-              <button type="button" className="btn secondary sm" onClick={() => setGuests([...guests, newGuest()])}>+ Thêm khách</button>
-              <label className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
-                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ marginTop: 4 }} />
-                <span className="small">Khách đồng ý để công ty lưu số và ảnh CCCD / hộ chiếu nhằm quản lý lưu trú và khai báo lưu trú.</span>
-              </label>
-              <div className="row">
-                <button type="button" className="btn" disabled={busy} onClick={() => void checkin()}>{busy ? "Đang lưu…" : "Xác nhận nhận phòng"}</button>
-                <button type="button" className="btn ghost" disabled={busy} onClick={() => setCheckingIn(false)}>Huỷ</button>
-              </div>
-            </section>
-          )
+          <section className="card stack" style={{ padding: 12, gap: 8 }} aria-label="Khách nhận phòng">
+            <b>Khách nhận phòng</b>
+            {s.source !== "truc_tiep" ? (
+              <label className="field"><span>Thanh toán</span>
+                <Combo id="st-pay" value={payMode} options={OTA_PAY_OPTS} label="Cách thanh toán" disabled={busy || s.paid_status === "da_thu"} onChange={(v) => setPayMode(v)} /></label>
+            ) : null}
+            <button type="button" className="btn" disabled={busy || !s.room_id || early || (s.source === "truc_tiep" && s.pay_mode === "truoc" && s.paid_status !== "da_thu")}
+              onClick={() => void run(() => supabase.rpc("stay_start_checkin", { p_stay: s.id, p_pay_mode: s.source === "truc_tiep" ? null : payMode }), "Khách đã nhận phòng. Chụp giấy tờ để hoàn tất.")}>
+              {!s.room_id ? "Xếp phòng trước" : early ? `Nhận phòng từ ${ddmm(s.checkin)}` : s.source === "truc_tiep" && s.pay_mode === "truoc" && s.paid_status !== "da_thu" ? "Khách chuyển khoản trước" : "Lưu · khách nhận phòng"}</button>
+            <span className="small muted">Phòng chuyển sang Đang cho thuê. Sau đó chụp CCCD / hộ chiếu{s.source !== "truc_tiep" ? ", thu tiền nếu khách trả lúc nhận phòng" : ""} để hoàn tất.</span>
+          </section>
         ) : null}
 
-        {canOp && (s.status === "cho_xep" || s.status === "da_xep") && s.paid_status !== "da_thu" && !checkingIn ? (
+        {pending ? (
+          <section className="card stack" style={{ padding: 12, gap: 6 }} aria-label="Hoàn tất nhận phòng">
+            <b style={{ color: "var(--late)" }}>Chưa hoàn tất nhận phòng</b>
+            <div className="small">{guestsOk ? "✓" : "✗"} Giấy tờ khách: {guestsOk ? "đủ" : "cần số và ảnh CCCD / hộ chiếu của từng khách"}</div>
+            <div className="small">{moneyOk ? "✓" : "✗"} Tiền phòng: {s.paid_status === "da_thu" ? "đã thu" : s.pay_mode === "nen_tang" ? "khách đã trả trên nền tảng" : `chờ khách chuyển khoản ${vnd(s.amount)} (mã QR bên dưới)`}</div>
+            {guestsOk && moneyOk ? <span className="small muted">Đang cập nhật…</span> : null}
+          </section>
+        ) : s.status === "dang_o" && s.checkin_done_at ? <p className="small" style={{ margin: 0, color: "var(--s-done)" }}>✓ Đã hoàn tất nhận phòng</p> : null}
+
+        {canOp && pending && !guestsOk ? (
+          <section className="stack" aria-label="Giấy tờ khách">
+            <b>Giấy tờ từng khách lưu trú</b>
+            {guests.map((g, i) => (
+              <fieldset key={g.key} className="occ-person stack">
+                <legend className="row" style={{ justifyContent: "space-between", width: "100%", flexWrap: "nowrap" }}>
+                  <b>Khách {i + 1}</b>
+                  {guests.length > 1 && !g.tid ? <button type="button" className="btn ghost sm" onClick={() => setGuests(guests.filter((x) => x.key !== g.key))}>Bỏ</button> : null}
+                </legend>
+                {g.tid ? (
+                  <div className="small">{g.name} · {ID_NAME[g.idType]} ···{g.tail}{g.idType === "passport" && g.nationality ? ` · ${g.nationality}` : ""}
+                    <span className="muted">{g.hasPhotos ? " · đã có ảnh giấy tờ" : " · nhập lúc đặt phòng, cần chụp ảnh giấy tờ"}</span></div>
+                ) : <>
+                <label className="field"><span>Họ tên *</span><input className="input" value={g.name} onChange={(e) => setG(g.key, { name: e.target.value })} /></label>
+                <label className="field"><span>Giấy tờ</span><Combo value={g.idType} options={ID_TYPES} label={`Giấy tờ khách ${i + 1}`} onChange={(k) => setG(g.key, { idType: k, idNo: "", photos: {} })} /></label>
+                <div className="row" style={{ alignItems: "flex-start" }}>
+                  {g.idType === "passport" ? <label className="field" style={{ flex: "1 1 150px" }}><span>Quốc tịch *</span><input className="input" value={g.nationality} onChange={(e) => setG(g.key, { nationality: e.target.value })} /></label> : null}
+                  <label className="field" style={{ flex: "1 1 150px" }}><span>Số {ID_NAME[g.idType]} *</span>
+                    <input className="input num" autoCapitalize="characters" inputMode={g.idType === "passport" ? "text" : "numeric"} value={g.idNo}
+                      onChange={(e) => setG(g.key, { idNo: g.idType === "passport" ? e.target.value.toUpperCase() : e.target.value.replace(/[^\d\s]/g, "") })} /></label>
+                </div>
+                </>}
+                {g.tid && g.hasPhotos ? null : <div className="row" style={{ alignItems: "flex-start" }}>
+                  {ID_PHOTOS[g.idType].map((ph) => (
+                    <label key={ph.label} className="field" style={{ flex: "1 1 150px" }}><span>Ảnh {ph.text.toLowerCase()}{ph.required ? " *" : " (nếu có)"}</span>
+                      <input className="input" type="file" accept="image/*" capture="environment" onChange={(e) => setG(g.key, { photos: { ...g.photos, [ph.label]: e.target.files?.[0] ?? null } })} /></label>
+                  ))}
+                </div>}
+              </fieldset>
+            ))}
+            <button type="button" className="btn secondary sm" onClick={() => setGuests([...guests, newGuest()])}>+ Thêm khách</button>
+            <label className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
+              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ marginTop: 4 }} />
+              <span className="small">Khách đồng ý để công ty lưu số và ảnh CCCD / hộ chiếu nhằm quản lý lưu trú và khai báo lưu trú.</span>
+            </label>
+            <button type="button" className="btn" disabled={busy} onClick={() => void checkin()}>{busy ? "Đang lưu…" : "Lưu giấy tờ"}</button>
+          </section>
+        ) : null}
+
+        {canOp && (s.status === "cho_xep" || s.status === "da_xep") && s.paid_status !== "da_thu" ? (
           cancelWhy === null ? (
             <button type="button" className="btn ghost sm" style={{ alignSelf: "flex-start", color: "var(--danger)" }} disabled={busy} onClick={() => setCancelWhy("")}>Huỷ đơn</button>
           ) : (
@@ -376,7 +402,13 @@ function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay: Stay; 
           )
         ) : null}
 
-        {canOp && s.status === "dang_o" ? (
+        {canOp && pending && s.paid_status !== "da_thu" ? (
+          <button type="button" className="btn ghost sm" style={{ alignSelf: "flex-start" }} disabled={busy}
+            onClick={() => window.confirm("Đưa đơn về Chờ nhận phòng? Phòng chuyển lại Trống.") && void run(() => supabase.rpc("stay_undo_checkin", { p_stay: s.id }), "Đã đưa về chờ nhận phòng.")}>
+            Bấm nhầm, khách chưa nhận phòng</button>
+        ) : null}
+
+        {canOp && s.status === "dang_o" && !pending ? (
           <button type="button" className="btn secondary" disabled={busy}
             onClick={() => window.confirm("Khách đã trả phòng? Phòng sẽ chuyển về Trống.") && void run(() => supabase.rpc("stay_checkout", { p_stay: s.id }), "Đã trả phòng.", () => onClose())}>
             Trả phòng</button>

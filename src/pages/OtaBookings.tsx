@@ -4,6 +4,8 @@ import { useSession } from "../lib/session";
 import { addDaysISO, ddmm, dow, timeAgo, todayVN } from "../lib/dates";
 import { naturalCompare, vnd } from "../lib/money";
 import { Combo, Empty, TopBar } from "../components/ui";
+import { checkinPending, OTA_PAY_OPTS, type PayMode, type Stay, type StayRoom } from "../lib/stays";
+import { StaySheet } from "./Stays";
 
 /* Đặt phòng OTA (Booking.com…) đọc từ email ezCloud trong Gmail neonestly@gmail.com (SQL 146, Edge Function ota-email).
    Quyền "Đặt phòng OTA": Xem thấy danh sách; Sửa gán toà / phòng, ghi chú và lấy mã kết nối Gmail. */
@@ -20,7 +22,7 @@ type Booking = {
   building_id: string | null; room_id: string | null; staff_note: string | null;
 };
 type Building = { id: string; code: string; name: string };
-type Room = { id: string; building_id: string; code: string };
+type Room = StayRoom & { building_id: string; rent_mode: string | null };
 type Conn = { token: string; building_id: string | null; last_sync: string | null; last_count: number; last_error: string | null; emails: number; unread?: number };
 type View = "sap_den" | "dang_o" | "huy" | "tat_ca" | "ket_noi";
 
@@ -35,16 +37,27 @@ export default function OtaBookings() {
   const [rows, setRows] = useState<Booking[] | null>(null);
   const [buildings, setBuildings] = useState<Building[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [stays, setStays] = useState<Map<string, Stay>>(new Map());
+  const [open, setOpen] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const from = addDaysISO(todayVN(), -90);
     const [b, bl, r] = await Promise.all([
       supabase.from("ota_bookings").select("*").or(`checkout.gte.${from},checkout.is.null`).order("checkin", { ascending: true }).limit(500),
       supabase.from("buildings").select("id,code,name").order("code"),
-      supabase.from("rooms").select("id,building_id,code"),
+      supabase.from("rooms").select("id,building_id,code,floor,room_type_id,room_type,status,rent_mode"),
     ]);
     if (b.error) { toast(friendlyError(b.error)); setRows([]); return; }
-    setRows((b.data as Booking[]) ?? []);
+    const list = (b.data as Booking[]) ?? [];
+    setRows(list);
+    // đơn lưu trú gắn với từng đặt phòng (SQL 153: tạo khi đặt phòng có toà)
+    const ids = list.map((x) => x.id);
+    const m = new Map<string, Stay>();
+    for (let i = 0; i < ids.length; i += 150) {
+      const { data } = await supabase.from("stays").select("*").in("ota_booking_id", ids.slice(i, i + 150));
+      ((data as Stay[]) ?? []).forEach((st) => { if (st.ota_booking_id) m.set(st.ota_booking_id, st); });
+    }
+    setStays(m);
     setBuildings((bl.data as Building[]) ?? []);
     setRooms(((r.data as Room[]) ?? []).sort((x, y) => naturalCompare(x.code, y.code)));
   }, [toast]);
@@ -55,9 +68,13 @@ export default function OtaBookings() {
     const all = rows ?? [];
     if (view === "huy") return all.filter((x) => x.status === "huy").reverse();
     if (view === "tat_ca") return [...all].reverse();
-    if (view === "dang_o") return all.filter((x) => x.status !== "huy" && x.checkin && x.checkout && x.checkin <= today && today < x.checkout);
-    return all.filter((x) => x.status !== "huy" && (!x.checkin || x.checkin >= today));
-  }, [rows, view, today]);
+    const covers = (x: Booking) => !!x.checkin && !!x.checkout && x.checkin <= today && today < x.checkout;
+    if (view === "dang_o") return all.filter((x) => { const st = stays.get(x.id); return x.status !== "huy" && (st ? st.status === "dang_o" : covers(x)); });
+    // sắp đến: chưa nhận phòng và chưa qua ngày trả phòng (khách đến trễ vẫn hiện)
+    return all.filter((x) => { const st = stays.get(x.id); return x.status !== "huy" && !(st && ["dang_o", "da_tra", "huy"].includes(st.status)) && (!x.checkout || x.checkout > today); });
+  }, [rows, view, today, stays]);
+  const cur = open ? [...stays.values()].find((x) => x.id === open) : undefined;
+  const curRooms = useMemo(() => (cur ? rooms.filter((r) => r.building_id === cur.building_id && r.rent_mode === "dem") : []), [cur, rooms]);
 
   return (
     <>
@@ -74,16 +91,23 @@ export default function OtaBookings() {
         ) : (
           <>
             <p className="small muted" style={{ margin: 0 }}>{list.length} đặt phòng · {list.reduce((s, x) => s + (x.nights ?? 0), 0)} đêm · tổng {vnd(list.reduce((s, x) => s + (x.status === "huy" ? 0 : x.total ?? 0), 0))}</p>
-            {list.map((b) => <Card key={b.id} b={b} admin={admin} buildings={buildings} rooms={rooms} onSaved={load} />)}
+            {list.map((b) => <Card key={b.id} b={b} stay={stays.get(b.id)} admin={admin} buildings={buildings} rooms={rooms} onSaved={load}
+              onOpen={(id) => setOpen(id)} onStarted={(id) => { setView("dang_o"); setOpen(id); }} />)}
           </>
         )}
       </main>
+      {cur ? <StaySheet stay={cur} rooms={curRooms} canOp={admin} onClose={() => setOpen(null)} onChanged={load} /> : null}
     </>
   );
 }
 
-function Card({ b, admin, buildings, rooms, onSaved }: { b: Booking; admin: boolean; buildings: Building[]; rooms: Room[]; onSaved: () => void }) {
+function Card({ b, stay, admin, buildings, rooms, onSaved, onOpen, onStarted }: {
+  b: Booking; stay?: Stay; admin: boolean; buildings: Building[]; rooms: Room[]; onSaved: () => void | Promise<void>;
+  onOpen: (stayId: string) => void; onStarted: (stayId: string) => void;
+}) {
   const { toast } = useSession();
+  const [pay, setPay] = useState<PayMode>(stay?.pay_mode === "nen_tang" ? "nen_tang" : "tai_quay");
+  useEffect(() => { if (stay) setPay(stay.pay_mode === "nen_tang" ? "nen_tang" : "tai_quay"); }, [stay?.pay_mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const [note, setNote] = useState(b.staff_note ?? "");
   const [why, setWhy] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -97,8 +121,30 @@ function Card({ b, admin, buildings, rooms, onSaved }: { b: Booking; admin: bool
     toast("Đã huỷ đặt phòng."); setWhy(null); onSaved();
   }
   const bld = buildings.find((x) => x.id === b.building_id);
-  const room = rooms.find((x) => x.id === b.room_id);
-  const roomOpts = useMemo(() => [["none", "Chưa xếp phòng"] as const, ...rooms.filter((r) => r.building_id === b.building_id).map((r) => [r.id, `Phòng ${r.code}`] as const)], [rooms, b.building_id]);
+  const roomId = stay ? stay.room_id : b.room_id;
+  const room = rooms.find((x) => x.id === roomId);
+  const waiting = !!stay && (stay.status === "cho_xep" || stay.status === "da_xep");
+  const pending = !!stay && checkinPending(stay);
+  const today = todayVN();
+
+  async function setRoom(v: string) {
+    if (stay && v !== "none") {
+      const { data, error } = await supabase.rpc("stay_assign_room", { p_stay: stay.id, p_room: v });
+      if (error) { toast(friendlyError(error)); return; }
+      toast(Number(data) > 0 ? `Đã xếp phòng. Lưu ý: phòng này có ${data} đơn khác trùng đêm.` : "Đã xếp phòng."); await onSaved(); return;
+    }
+    await save({ room_id: v === "none" ? null : v }, "Đã xếp phòng.");
+  }
+  async function start() {
+    if (!stay) return;
+    setBusy(true);
+    const { error } = await supabase.rpc("stay_start_checkin", { p_stay: stay.id, p_pay_mode: pay });
+    setBusy(false);
+    if (error) { toast(friendlyError(error)); return; }
+    toast("Khách đã nhận phòng. Chụp CCCD / hộ chiếu để hoàn tất.");
+    await onSaved(); onStarted(stay.id);
+  }
+  const roomOpts = useMemo(() => [["none", "Chưa xếp phòng"] as const, ...rooms.filter((r) => r.building_id === b.building_id && (!stay || r.rent_mode === "dem")).map((r) => [r.id, `Phòng ${r.code}`] as const)], [rooms, b.building_id, stay]);
   const bldOpts = useMemo(() => [["none", "Chưa chọn toà"] as const, ...buildings.map((x) => [x.id, `${x.code} · ${x.name}`] as const)], [buildings]);
   const types = [...new Set(b.room_lines.map((l) => l.room_type))].join(", ");
 
@@ -112,7 +158,10 @@ function Card({ b, admin, buildings, rooms, onSaved }: { b: Booking; admin: bool
     <div className="card stack" style={{ padding: 14, gap: 8, opacity: b.status === "huy" ? 0.75 : 1 }}>
       <div className="row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "nowrap" }}>
         <b style={{ overflowWrap: "anywhere" }}>{b.guest_name ?? "Khách"}</b>
-        <span className={`tag ${b.status === "huy" ? "st-late" : b.status === "moi" ? "st-ok" : ""}`}>{ST[b.status]}</span>
+        <span className="row" style={{ gap: 4, flexWrap: "nowrap" }}>
+          {stay?.status === "dang_o" ? <span className={`tag ${pending ? "st-late" : "st-ok"}`}>{pending ? "Đang nhận phòng" : "Đang ở"}</span> : stay?.status === "da_tra" ? <span className="tag">Đã trả phòng</span> : null}
+          <span className={`tag ${b.status === "huy" ? "st-late" : b.status === "moi" ? "st-ok" : ""}`}>{ST[b.status]}</span>
+        </span>
       </div>
       <div className="small">
         <b>{b.checkin ? `${dow(b.checkin)} ${ddmm(b.checkin)}` : "?"} → {b.checkout ? `${dow(b.checkout)} ${ddmm(b.checkout)}` : "?"}</b>
@@ -152,11 +201,26 @@ function Card({ b, admin, buildings, rooms, onSaved }: { b: Booking; admin: bool
       {admin ? (
         <div className="stack" style={{ gap: 6 }}>
           <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
-            <div style={{ flex: 1 }}><Combo id={`ota-b-${b.id}`} value={b.building_id ?? "none"} options={bldOpts} label="Toà"
+            <div style={{ flex: 1 }}><Combo id={`ota-b-${b.id}`} value={b.building_id ?? "none"} options={bldOpts} label="Toà" disabled={!!stay && !waiting}
               onChange={(v) => void save({ building_id: v === "none" ? null : v, room_id: null }, "Đã chọn toà.")} /></div>
-            <div style={{ flex: 1 }}><Combo id={`ota-r-${b.id}`} value={b.room_id ?? "none"} options={roomOpts} label="Phòng" disabled={!b.building_id}
-              onChange={(v) => void save({ room_id: v === "none" ? null : v }, "Đã xếp phòng.")} /></div>
+            <div style={{ flex: 1 }}><Combo id={`ota-r-${b.id}`} value={roomId ?? "none"} options={roomOpts} label="Phòng" disabled={!b.building_id || (!!stay && !waiting && stay.status !== "dang_o")}
+              onChange={(v) => void setRoom(v)} /></div>
           </div>
+          {stay && waiting && roomId && b.status !== "huy" ? (
+            stay.checkin > today ? <p className="small muted" style={{ margin: 0 }}>Nhận phòng từ {dow(stay.checkin)} {ddmm(stay.checkin)}.</p> : (
+              <div className="stack" style={{ gap: 4 }}>
+              <span className="small"><b>Khách nhận phòng</b> · chọn cách thanh toán rồi bấm Lưu</span>
+              <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+                <div style={{ flex: 1, minWidth: 0 }}><Combo id={`ota-pay-${b.id}`} value={pay} options={OTA_PAY_OPTS} label="Cách thanh toán" disabled={busy || stay.paid_status === "da_thu"} onChange={(v) => setPay(v)} /></div>
+                <button type="button" className="btn" disabled={busy} onClick={() => void start()}>{busy ? "…" : "Lưu"}</button>
+              </div>
+              </div>
+            )
+          ) : null}
+          {stay && stay.status === "dang_o" ? (
+            <button type="button" className={pending ? "btn" : "btn secondary"} onClick={() => onOpen(stay.id)}>
+              {pending ? "Hoàn tất nhận phòng (giấy tờ, thu tiền)" : "Xem đơn lưu trú"}</button>
+          ) : null}
           <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
             <input className="input" style={{ flex: 1 }} value={note} placeholder="Ghi chú nội bộ (giờ đến, yêu cầu…)" aria-label="Ghi chú nội bộ" onChange={(e) => setNote(e.target.value)} />
             <button type="button" className="btn secondary" disabled={note === (b.staff_note ?? "")} onClick={() => void save({ staff_note: note.trim() || null }, "Đã lưu ghi chú.")}>Lưu</button>
