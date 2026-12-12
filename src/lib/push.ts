@@ -52,3 +52,20 @@ export async function disablePush(): Promise<void> {
   await supabase.rpc("push_unsubscribe", { p_endpoint: sub.endpoint });
   await sub.unsubscribe().catch(() => undefined);
 }
+
+/** Nhóm thông báo người dùng chọn tắt / bật trên điện thoại (khớp notif_category trong SQL 167) */
+export type NotifGroup = { key: string; label: string; hint: string; staff: boolean; customer: boolean };
+export const NOTIF_GROUPS: NotifGroup[] = [
+  { key: "giao_viec", label: "Được giao việc", hint: "Việc mới, phụ trách dự án", staff: true, customer: false },
+  { key: "nhac_viec", label: "Nhắc hạn việc", hint: "Hạn hôm nay, hạn ngày mai", staff: true, customer: false },
+  { key: "tre_han", label: "Việc trễ hạn", hint: "Nhắc mỗi ngày khi việc quá hạn", staff: true, customer: false },
+  { key: "cap_nhat_viec", label: "Cập nhật tiến độ việc", hint: "Báo tiến độ, báo vướng, xin gia hạn", staff: true, customer: false },
+  { key: "de_nghi", label: "Đề nghị cần duyệt", hint: "Đề nghị mới, trả lại, rút lại", staff: true, customer: false },
+  { key: "phan_anh", label: "Phản ánh, tin nhắn", hint: "Phản ánh của khách, tin nhắn website", staff: true, customer: true },
+  { key: "thu_tien", label: "Thu tiền, hoá đơn", hint: "Phòng chưa đóng tiền, đã nhận tiền, phiếu thu sửa", staff: true, customer: true },
+  { key: "toa_nha", label: "Việc của toà", hint: "Ghi đồng hồ điện nước, tiền mặt cần nộp, hồ sơ phòng", staff: true, customer: false },
+  { key: "dat_phong", label: "Đặt phòng OTA", hint: "Đặt mới, đổi, huỷ từ Booking.com, Trip.com", staff: true, customer: false },
+  { key: "hoa_don_gtgt", label: "Hoá đơn GTGT hằng ngày", hint: "Danh sách cần xuất hoá đơn hôm nay", staff: true, customer: false },
+  { key: "bao_cao", label: "Báo cáo AI", hint: "Báo cáo tuần", staff: true, customer: false },
+  { key: "khac", label: "Thông báo khác", hint: "Các thông báo còn lại", staff: true, customer: true },
+];
