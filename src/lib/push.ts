@@ -65,6 +65,7 @@ export const NOTIF_GROUPS: NotifGroup[] = [
   { key: "thu_tien", label: "Thu tiền, hoá đơn", hint: "Phòng chưa đóng tiền, đã nhận tiền, phiếu thu sửa", staff: true, customer: true },
   { key: "toa_nha", label: "Việc của toà", hint: "Ghi đồng hồ điện nước, tiền mặt cần nộp, hồ sơ phòng", staff: true, customer: false },
   { key: "dat_phong", label: "Đặt phòng OTA", hint: "Đặt mới, đổi, huỷ từ Booking.com, Trip.com", staff: true, customer: false },
+  { key: "tin_nhan_khach", label: "Tin nhắn khách OTA", hint: "Khách nhắn qua Booking.com, Trip.com", staff: true, customer: false },
   { key: "hoa_don_gtgt", label: "Hoá đơn GTGT hằng ngày", hint: "Danh sách cần xuất hoá đơn hôm nay", staff: true, customer: false },
   { key: "bao_cao", label: "Báo cáo AI", hint: "Báo cáo tuần", staff: true, customer: false },
   { key: "khac", label: "Thông báo khác", hint: "Các thông báo còn lại", staff: true, customer: true },

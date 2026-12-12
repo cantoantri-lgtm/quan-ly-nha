@@ -37,7 +37,7 @@ function urlOf(t: string | null, id: string | null, customer: boolean) {
     case "building": return id ? `/toa/${id}` : "/thong-bao";
     case "vat_day": return "/hoa-don-gtgt";
     case "viewing": return "/lich-xem-phong";
-    case "ota_booking": return "/dat-phong-ota";
+    case "ota_booking": case "ota_message": return "/dat-phong-ota";
     default: return "/thong-bao";
   }
 }

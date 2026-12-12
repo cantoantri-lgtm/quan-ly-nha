@@ -20,6 +20,8 @@ type Booking = {
   subtotal: number | null; discount: number | null; total: number | null; commission: number | null; currency: string;
   note: string | null; booked_at: string | null; cancelled_at: string | null; last_email_at: string | null;
   building_id: string | null; room_id: string | null; staff_note: string | null;
+  pay_hint?: "tai_quay" | "nen_tang" | null; pay_hint_text?: string | null;
+  guest_msgs?: { at: string; who: string | null; text: string; gid: string; ch: string }[];
 };
 type Building = { id: string; code: string; name: string };
 type Room = StayRoom & { building_id: string; rent_mode: string | null };
@@ -177,6 +179,11 @@ function Card({ b, stay, admin, buildings, rooms, onSaved, onOpen, onStarted }: 
         {b.ota ?? "OTA"} · mã {b.code}{b.status_text ? ` · ${b.status_text}` : ""}
         {b.status === "huy" && b.cancelled_at ? ` · huỷ lúc ${dt(b.cancelled_at)}` : b.booked_at ? ` · đặt lúc ${dt(b.booked_at)}` : ""}
       </p>
+      {b.pay_hint_text ? (
+        <p className="small" style={{ margin: 0 }}>Thanh toán (theo email): <b>{b.pay_hint === "nen_tang" ? "đã trả trên nền tảng" : b.pay_hint === "tai_quay" ? "trả lúc nhận phòng" : "chưa rõ"}</b>
+          <span className="muted"> · {b.pay_hint_text}</span></p>
+      ) : null}
+      {b.guest_msgs?.length ? <GuestMsgs msgs={b.guest_msgs} /> : null}
       {b.staff_cancelled_at && b.staff_cancel_reason ? <p className="small" style={{ margin: 0 }}>Lý do huỷ trên app: {b.staff_cancel_reason}</p> : null}
       {b.staff_note && !admin ? <p className="small" style={{ margin: 0 }}>Ghi chú: {b.staff_note}</p> : null}
 
@@ -240,12 +247,35 @@ function Card({ b, stay, admin, buildings, rooms, onSaved, onOpen, onStarted }: 
   );
 }
 
+/** Tin nhắn khách gửi qua Booking.com / Trip.com, đọc từ Gmail (SQL 168). Tin mới nhất hiện luôn, tin cũ bấm xem. */
+function GuestMsgs({ msgs }: { msgs: NonNullable<Booking["guest_msgs"]> }) {
+  const last = msgs[msgs.length - 1];
+  const fresh = Date.now() - new Date(last.at).getTime() < 24 * 3600_000;
+  return (
+    <div className="card stack" style={{ padding: 10, gap: 4, background: "var(--surface-2)" }}>
+      <div className="small"><b>Tin nhắn khách</b>{fresh ? <span className="tag st-late" style={{ marginLeft: 6 }}>Mới</span> : null}
+        <span className="muted"> · {last.ch} · {dt(last.at)}</span></div>
+      <p className="small desc" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{last.text}</p>
+      {msgs.length > 1 ? (
+        <details>
+          <summary className="small">Xem {msgs.length - 1} tin trước</summary>
+          <div className="stack" style={{ gap: 6, marginTop: 6 }}>
+            {msgs.slice(0, -1).reverse().map((m) => (
+              <div key={m.gid} className="small"><span className="muted">{dt(m.at)}: </span><span style={{ whiteSpace: "pre-wrap" }}>{m.text}</span></div>
+            ))}
+          </div>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 function script(token: string) {
-  return `// Neo Nestly: gửi email đặt phòng ezCloud, Agoda, Trip.com trong Gmail này về app quản lý.
+  return `// Neo Nestly: gửi email đặt phòng ezCloud, Agoda, Trip.com và tin nhắn khách Booking.com / Trip.com trong Gmail này về app quản lý.
 // Chạy hàm caiDat một lần. Sau đó Google tự chạy 5 phút một lần, mỗi lần quét email 7 ngày gần nhất.
 const API = "${API}";
 const TOKEN = "${token}";
-const QUERY = '(from:no-reply@ezcloud.vn OR "no-reply@ezcloud.vn" OR from:agoda.com OR from:trip.com OR from:ctrip.com)';
+const QUERY = '(from:no-reply@ezcloud.vn OR "no-reply@ezcloud.vn" OR from:agoda.com OR from:trip.com OR from:ctrip.com OR from:guest.booking.com)';
 
 function caiDat() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
@@ -259,10 +289,7 @@ function dongBo(days) {
   GmailApp.search(QUERY + " newer_than:" + d + "d", 0, 100).forEach(function (t) {
     t.getMessages().forEach(function (m) {
       var f = m.getFrom();
-      if (/agoda|trip\\.com|ctrip/i.test(f)) {
-        if (/booking|reservation|đặt phòng|cancel|huỷ|hủy|amend|modif|thay đổi|confirm/i.test(m.getSubject())) msgs.push(m);
-        return;
-      }
+      if (/agoda|trip\\.com|ctrip|guest\\.booking\\.com/i.test(f)) { msgs.push(m); return; }
       if (!/Booking/i.test(m.getSubject())) return;
       if (/ezcloud/i.test(f) || m.getBody().indexOf("no-reply@ezcloud.vn") >= 0) msgs.push(m);
     });

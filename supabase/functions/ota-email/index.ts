@@ -4,8 +4,9 @@
 //   {action:"check", ids:[gmail id…]}      → {need:[id chưa có]}   (để script chỉ gửi email mới)
 //   {action:"push", messages:[{id, date, from, subject, html, text}]} → lưu email gốc, đọc, cập nhật ota_bookings
 //   {action:"reparse"}                     → đọc lại toàn bộ email đã lưu (khi sửa bộ đọc)
+// SQL 168: còn đọc gợi ý cách thanh toán (pay_hint) và tin nhắn khách Booking.com / Trip.com (guest_msgs).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { parseEzcloud, parseTrip, tripKind, type Parsed, type TripParsed } from "./parse.ts";
+import { isGuestMsg, parseEzcloud, parseGuestMsg, parseTrip, tripKind, type GuestMsg, type Parsed, type TripParsed } from "./parse.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -51,6 +52,7 @@ async function apply(p: Parsed, m: Inbox, defBuilding: string | null) {
     total: p.total, commission: p.commission, currency: p.currency, note: p.note,
     last_email_at: m.received_at, last_gmail_id: m.gmail_id,
   };
+  if (p.pay) { row.pay_hint = p.pay.mode; row.pay_hint_text = p.pay.text; }
   // ezCloud gửi đơn Trip.com (cTrip) bằng tiền về, hoa hồng 0: giữ tỉ lệ hoa hồng đã đọc từ email Trip.com
   if (/trip/i.test(p.ota ?? "") && !p.commission) Object.assign(row, fromNet(p.total, cur));
   // email huỷ không có ngày đặt gốc: giữ ngày đặt cũ, ghi thời điểm huỷ
@@ -86,6 +88,7 @@ async function applyTrip(p: TripParsed, m: Inbox, defBuilding: string | null) {
       room_lines: p.room_lines, currency: "VND", note: p.note, building_id: defBuilding,
       last_email_at: m.received_at, last_gmail_id: m.gmail_id, ...money,
       cancelled_at: p.kind === "huy" ? m.received_at : null,
+      ...(p.pay ? { pay_hint: p.pay.mode, pay_hint_text: p.pay.text } : {}),
     };
     const { error } = await db.from("ota_bookings").insert(row);
     if (error) throw error;
@@ -95,6 +98,7 @@ async function applyTrip(p: TripParsed, m: Inbox, defBuilding: string | null) {
   if (!cur.guest_name && p.guest_name) row.guest_name = p.guest_name;
   if (!(cur.room_lines ?? []).length && p.room_lines.length) row.room_lines = p.room_lines;
   if (p.note) row.note = p.note;
+  if (p.pay?.mode) { row.pay_hint = p.pay.mode; row.pay_hint_text = p.pay.text; }
   if (newer) {
     row.status = p.kind; row.status_text = p.status_text;
     row.last_email_at = m.received_at; row.last_gmail_id = m.gmail_id;
@@ -107,6 +111,35 @@ async function applyTrip(p: TripParsed, m: Inbox, defBuilding: string | null) {
   return newer ? "sua" : "cu";
 }
 
+const normName = (s: string | null | undefined) =>
+  (s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).sort().join(" ");
+
+/** Gắn tin nhắn khách vào đặt phòng: theo số đơn, không có thì theo tên khách (đơn còn hiệu lực quanh ngày nhắn) */
+async function applyMsg(g: GuestMsg, m: Inbox) {
+  type Row = { id: string; code: string; guest_name: string | null; checkout: string | null; guest_msgs: Msg2[] | null };
+  let b: Row | null = null;
+  if (g.code) {
+    const cur = await findBooking(g.code);
+    if (cur) b = (await db.from("ota_bookings").select("id, code, guest_name, checkout, guest_msgs").eq("id", cur.id).single()).data as Row | null;
+  }
+  if (!b && g.guest) {
+    const want = normName(g.guest);
+    const from = new Date(new Date(m.received_at).getTime() - 3 * 86400_000).toISOString().slice(0, 10);
+    const { data } = await db.from("ota_bookings").select("id, code, guest_name, checkout, guest_msgs")
+      .ilike("ota", g.channel === "Trip.com" ? "%trip%" : "%booking%").gte("checkout", from).order("checkin", { ascending: false }).limit(200);
+    const hits = ((data ?? []) as Row[]).filter((r) => normName(r.guest_name) === want);
+    b = hits.length === 1 ? hits[0] : hits.find((r) => !/^\d+$/.test(r.code)) ?? hits[0] ?? null;
+  }
+  if (!b) return null;
+  const list = (b.guest_msgs ?? []).filter((x) => x.gid !== m.gmail_id);
+  list.push({ at: m.received_at, who: g.guest, text: g.text, gid: m.gmail_id, ch: g.channel });
+  list.sort((x, y) => x.at.localeCompare(y.at));
+  const { error } = await db.from("ota_bookings").update({ guest_msgs: list.slice(-50) }).eq("id", b.id);
+  if (error) throw error;
+  return b.code;
+}
+type Msg2 = { at: string; who: string | null; text: string; gid: string; ch: string };
+
 async function processRows(rows: Inbox[]) {
   const { data: conn } = await db.from("ota_connect").select("building_id").eq("id", 1).single();
   rows.sort((a, b) => a.received_at.localeCompare(b.received_at));
@@ -114,6 +147,13 @@ async function processRows(rows: Inbox[]) {
   for (const m of rows) {
     let code: string | null = null, err: string | null = null;
     try {
+      if (isGuestMsg(m.sender, m.subject)) {
+        const g = parseGuestMsg(m.sender, m.subject, m.body_html, m.body_text);
+        if (!g) err = "Không đọc được nội dung tin nhắn";
+        else { code = await applyMsg(g, m); if (!code) err = "Tin nhắn chưa ghép được với đặt phòng nào"; else out.read++; }
+        await db.from("ota_inbox").update({ booking_code: code, parse_error: err }).eq("gmail_id", m.gmail_id);
+        continue;
+      }
       if (/trip\.com|ctrip/i.test(m.sender ?? "")) {
         // email Trip.com không phải đặt phòng (tài khoản, nhắc xác nhận, yêu cầu chờ duyệt…): bỏ qua, không báo lỗi
         const t = tripKind(m.subject) ? parseTrip(m.subject, m.body_html, m.body_text) : null;

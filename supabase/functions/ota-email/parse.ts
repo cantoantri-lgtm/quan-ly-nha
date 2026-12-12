@@ -25,7 +25,22 @@ export type Parsed = {
   total: number | null;
   commission: number | null;
   currency: string;
+  pay?: PayHint;
 };
+
+/** Gợi ý cách thanh toán đọc từ email (SQL 168). mode null: email có ghi nhưng không chắc, sale tự kiểm tra. */
+export type PayHint = { mode: "tai_quay" | "nen_tang" | null; text: string } | null;
+
+/** ezCloud: "ota collect" / "Payment Collect: OTA" (Trip.com, Expedia…); Booking.com: "Chính sách Đặt cọc: …" */
+export function payHintEz(flat: string): PayHint {
+  if (/Payment Collect\s*:\s*OTA\b|\bota collect\b/i.test(flat)) return { mode: "nen_tang", text: "Nền tảng thu tiền khách (ota collect)" };
+  if (/Payment Collect\s*:\s*(Hotel|Property)\b|\bhotel collect\b/i.test(flat)) return { mode: "tai_quay", text: "Khách trả tại khách sạn (hotel collect)" };
+  const dep = flat.match(/Chính sách Đặt cọc\s*:\s*(.*?)\s*(?:Chính sách hủy|Chính sách huỷ|Tổng tạm tính|$)/i)?.[1]?.trim();
+  if (dep && /Không cần thanh toán trước/i.test(dep)) return { mode: "tai_quay", text: "Không cần thanh toán trước: khách trả lúc nhận phòng" };
+  if (dep && /Payments? by Booking|Booking\.com (?:thu|đã thu)|đã thanh toán/i.test(dep)) return { mode: "nen_tang", text: `Chính sách đặt cọc: ${dep.slice(0, 120)}` };
+  if (dep) return { mode: null, text: `Chính sách đặt cọc: ${dep.slice(0, 120)}. Kiểm tra trên extranet` };
+  return null;
+}
 
 const ENT: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
 
@@ -142,7 +157,7 @@ export function parseEzcloud(subject: string, html: string | null, text: string 
     guests: cnt ? +cnt[1] : null, rooms: cnt ? +cnt[2] : null, nights: cnt ? +cnt[3] : null,
     booked_at, note, room_lines,
     subtotal: amt("Tổng tạm tính"), fees: amt("Thuế phí áp dụng"), discount: amt("Khuyến mại"),
-    total: amt("Tổng tiền"), commission: amt("Hoa hồng"), currency,
+    total: amt("Tổng tiền"), commission: amt("Hoa hồng"), currency, pay: payHintEz(flat),
   };
 }
 
@@ -210,5 +225,43 @@ export function parseTrip(subject: string, html: string | null, text: string | n
     guests: adults ? +adults : null, rooms, nights: per ? +per[7] : null, booked_at: null, note,
     room_lines: room_type ? [{ room_type, room_code: null, rate_plan, guest: guest_name, adults: adults ? +adults : null, children: null, infants: null, nights: [] }] : [],
     subtotal: null, fees: null, discount: null, total, commission, currency: "VND", net,
+    pay: /\bPrepa(?:y|id)\b/i.test(flat) ? { mode: "nen_tang", text: "Trip.com: khách trả trước (Prepay)" }
+      : /Pay at (?:hotel|property)/i.test(flat) ? { mode: "tai_quay", text: "Trip.com: khách trả tại khách sạn" } : null,
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tin nhắn khách (SQL 168)
+// Booking.com: người gửi "<khách> gửi qua Booking.com <số đơn-…@guest.booking.com>", tiêu đề "Chúng tôi nhận được
+//   tin nhắn này từ <khách>", thân: "Mã xác nhận: <số đơn>" … "<khách> đã nhắn:" <tin> "Trả lời" / "Chi tiết đặt phòng".
+// Trip.com: người gửi "<khách> qua Trip.com <message-alerts@trip.com>", tiêu đề "Bạn nhận được một tin nhắn từ <khách>",
+//   thân: "<khách> cho biết:" <tin, kèm bản dịch> "(Được dịch bởi Trip.com)". Thường không có số đơn: ghép theo tên khách.
+export type GuestMsg = { channel: "Booking.com" | "Trip.com"; code: string | null; guest: string | null; text: string };
+
+export function isGuestMsg(sender: string | null, subject: string) {
+  return /guest\.booking\.com|message-alerts@trip\.com/i.test(sender ?? "")
+    || /nhận được tin nhắn này từ|nhận được một tin nhắn từ|sent you a message|new message from/i.test(subject);
+}
+
+export function parseGuestMsg(sender: string | null, subject: string, html: string | null, text: string | null): GuestMsg | null {
+  const L = lines(text && text.length > 40 ? text : html ? htmlToText(html) : (text ?? ""));
+  const flat = L.join(" ");
+  const trip = /trip\.com/i.test(sender ?? "") || /nhận được một tin nhắn từ/i.test(subject);
+  const subjGuest = subject.match(/tin nhắn (?:này )?từ\s+(.+?)\s*$/i)?.[1]?.trim() ?? null;
+  const cut = (arr: string[], stop: RegExp) => { const out: string[] = []; for (const l of arr) { if (stop.test(l)) break; out.push(l); } return out.join("\n").trim(); };
+  if (!trip) {
+    const code = flat.match(/Mã xác nhận\s*:\s*(\d{6,20})/i)?.[1] ?? flat.match(/Mã số đặt phòng\s*:\s*(\d{6,20})/i)?.[1]
+      ?? (sender ?? "").match(/(\d{8,20})-[^@]*@guest\.booking\.com/i)?.[1] ?? null;
+    const i = L.findIndex((l) => /(đã nhắn|wrote|said)\s*:\s*$/i.test(l));
+    let msg = i >= 0 ? cut(L.slice(i + 1), /^(Trả lời|Reply|Chi tiết đặt phòng|Reservation details)$/i) : "";
+    if (!msg) msg = flat.match(/(?:đã nhắn|wrote)\s*:\s*(.+?)\s+(?:Trả lời|Reply|Chi tiết đặt phòng)/i)?.[1] ?? "";
+    const guest = i >= 0 ? L[i].replace(/\s*(đã nhắn|wrote|said)\s*:\s*$/i, "").trim() || subjGuest : subjGuest;
+    return msg ? { channel: "Booking.com", code, guest, text: msg.slice(0, 1500) } : null;
+  }
+  const i = L.findIndex((l) => /(cho biết|says|said)\s*:\s*$/i.test(l));
+  let msg = i >= 0 ? cut(L.slice(i + 1), /^\(?(Được dịch bởi Trip\.com|Translated by Trip\.com)\)?$|^(Reply|Phản hồi|Trả lời)$/i) : "";
+  if (!msg) msg = flat.match(/cho biết\s*:\s*(.+?)\s*(?:\(Được dịch bởi|Phản hồi|Reply|$)/i)?.[1] ?? "";
+  const guest = i >= 0 ? L[i].replace(/\s*(cho biết|says|said)\s*:\s*$/i, "").trim() || subjGuest : subjGuest;
+  const code = flat.match(/\b(1\d{15})\b/)?.[1] ?? null;
+  return msg ? { channel: "Trip.com", code, guest, text: msg.slice(0, 1500) } : null;
 }
