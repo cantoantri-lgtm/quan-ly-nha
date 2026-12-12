@@ -4,6 +4,7 @@ import { supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
 import { timeAgo } from "../lib/dates";
 import { Empty, TopBar } from "../components/ui";
+import { currentPush, disablePush, enablePush, isIOS, isStandalone, pushSupported } from "../lib/push";
 
 type N = { id: string; type: string; title: string; body: string | null; entity_type: string | null; entity_id: string | null; read_at: string | null; created_at: string };
 
@@ -55,7 +56,8 @@ export default function Notifications() {
   return (
     <>
       <TopBar title="Thông báo" action={unread ? <button className="tb-action" onClick={readAll}>Đã đọc hết</button> : null} />
-      <main className="main">
+      <main className="main stack">
+        <PushCard />
         {loading ? <div className="loading">Đang tải…</div> : items.length === 0 ? (
           <Empty title="Chưa có thông báo">Bạn sẽ nhận thông báo khi được giao việc, khi việc sắp đến hạn hoặc trễ hạn.</Empty>
         ) : (
@@ -75,5 +77,42 @@ export default function Notifications() {
         )}
       </main>
     </>
+  );
+}
+
+/** Bật / tắt thông báo đẩy trên máy đang dùng (SQL 165) */
+function PushCard() {
+  const { toast } = useSession();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { void currentPush().then((s) => setOn(!!s)).catch(() => setOn(false)); }, []);
+  const iosNeedsHome = isIOS() && !isStandalone();
+  async function toggle() {
+    setBusy(true);
+    try {
+      if (on) { await disablePush(); setOn(false); toast("Đã tắt thông báo trên máy này."); }
+      else { await enablePush(); setOn(true); toast("Đã bật. Em gửi một thông báo thử."); await supabase.rpc("push_test"); }
+    } catch (e) { toast((e as Error).message); }
+    setBusy(false);
+  }
+  return (
+    <section className="card stack" style={{ padding: 14, gap: 8 }}>
+      <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8 }}>
+        <div className="stack" style={{ gap: 2 }}>
+          <b>Thông báo trên điện thoại</b>
+          <span className="small muted">{on ? "Máy này đang nhận thông báo, kể cả khi không mở app." : "Nhận thông báo trên màn hình khoá khi có việc mới, đơn mới, phiếu cần duyệt…"}</span>
+        </div>
+        {pushSupported() && !iosNeedsHome ? (
+          <button type="button" className={on ? "btn ghost sm" : "btn sm"} disabled={busy || on === null} onClick={() => void toggle()}>{busy ? "…" : on ? "Tắt" : "Bật"}</button>
+        ) : null}
+      </div>
+      {iosNeedsHome ? (
+        <p className="small" style={{ margin: 0 }}>Trên iPhone: mở trang này bằng Safari, bấm nút Chia sẻ › <b>Thêm vào MH chính</b>, rồi mở app từ biểu tượng trên màn hình chính và bấm Bật ở đây (cần iOS 16.4 trở lên).</p>
+      ) : !pushSupported() ? (
+        <p className="small muted" style={{ margin: 0 }}>Trình duyệt này không hỗ trợ thông báo đẩy. Trên Android dùng Chrome.</p>
+      ) : on ? (
+        <button type="button" className="btn ghost sm" style={{ alignSelf: "flex-start" }} disabled={busy} onClick={async () => { const { error } = await supabase.rpc("push_test"); toast(error ? error.message : "Đã gửi thông báo thử."); }}>Gửi thử</button>
+      ) : null}
+    </section>
   );
 }
