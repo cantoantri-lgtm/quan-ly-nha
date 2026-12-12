@@ -4,6 +4,7 @@ import { useSession, type PermFeature } from "./lib/session";
 import { signOutHere } from "./lib/supabase";
 import { AppHeader, BottomNav, Toast } from "./components/ui";
 import { OpenTabs, StatusBar } from "./components/DesktopShell";
+import { NotifLinkHandler } from "./lib/notifLink";
 import Login from "./pages/Login";
 import ChangePassword from "./pages/ChangePassword";
 import Home from "./pages/Home";
@@ -74,6 +75,7 @@ function Shell() {
       <BottomNav />
       <AiPanel />
       <Toast />
+      <NotifLinkHandler />
     </div>
   );
 }

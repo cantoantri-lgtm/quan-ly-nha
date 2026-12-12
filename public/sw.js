@@ -11,19 +11,24 @@ self.addEventListener("push", (event) => {
     icon: "/icon-192.png",
     badge: "/icon-192.png",
     tag: d.tag || undefined,
-    data: { url: d.url || "/thong-bao" },
+    data: { url: d.url || "/thong-bao", id: d.tag || null },
   }));
 });
 
+// Bấm thông báo: mở trang chi tiết, kèm ?n=<id> để app đánh dấu thông báo đã đọc (src/lib/notifLink.tsx)
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = new URL((event.notification.data && event.notification.data.url) || "/thong-bao", self.location.origin).href;
+  const data = event.notification.data || {};
+  const u = new URL(data.url || "/thong-bao", self.location.origin);
+  if (data.id) u.searchParams.set("n", data.id);
+  const url = u.href;
   event.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     for (const c of all) {
       if (new URL(c.url).origin === self.location.origin) {
-        await c.focus();
-        if ("navigate" in c) { try { await c.navigate(url); } catch { /* trang khác nguồn */ } }
+        // app đang mở: nhờ app tự chuyển trang (không tải lại), rồi đưa cửa sổ lên trước
+        c.postMessage({ type: "neo-open", url });
+        try { await c.focus(); } catch { /* một số máy không cho */ }
         return;
       }
     }

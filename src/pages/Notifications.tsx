@@ -4,6 +4,7 @@ import { friendlyError, supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
 import { timeAgo } from "../lib/dates";
 import { Empty, TopBar } from "../components/ui";
+import { markNotifRead, notifPath } from "../lib/notifLink";
 import { currentPush, disablePush, enablePush, isIOS, isStandalone, NOTIF_GROUPS, pushSupported } from "../lib/push";
 
 type N = { id: string; type: string; title: string; body: string | null; entity_type: string | null; entity_id: string | null; read_at: string | null; created_at: string };
@@ -27,22 +28,13 @@ export default function Notifications() {
   }, [load]);
 
   async function open(n: N) {
+    const path = notifPath(n.entity_type, n.entity_id, isCustomer);
     if (!n.read_at) {
-      await supabase.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", n.id);
-      refreshUnread();
+      // đánh dấu ngay trên màn hình, ghi máy chủ song song: mở trang chi tiết không phải chờ
+      setItems((xs) => xs.map((x) => (x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x)));
+      void markNotifRead(n.id).then(() => refreshUnread());
     }
-    if (n.entity_type === "task" && n.entity_id) nav(`/viec/${n.entity_id}`);
-    else if (n.entity_type === "project" && n.entity_id) nav(`/du-an/${n.entity_id}`);
-    else if (n.entity_type === "request" && n.entity_id) nav(`/van-phong/${n.entity_id}`);
-    else if (n.entity_type === "feedback" && n.entity_id) nav(`/phan-anh/${n.entity_id}`);
-    else if (n.entity_type === "customer") nav(isCustomer ? "/thong-tin" : `/khach-hang/${n.entity_id}`);
-    else if (n.entity_type === "bill") nav(isCustomer ? "/thanh-toan-cua-toi" : "/thu-tien-khach");
-    else if (n.entity_type === "building_meter" && n.entity_id) nav(`/toa/${n.entity_id}/dien-nuoc`);
-    else if (n.entity_type === "building" && n.entity_id) nav(`/toa/${n.entity_id}`);
-    else if (n.entity_type === "vat_day") nav("/hoa-don-gtgt");
-    else if (n.entity_type === "viewing") nav("/lich-xem-phong");
-    else if (n.entity_type === "ota_booking" || n.entity_type === "ota_message") nav("/dat-phong-ota");
-    else load();
+    if (path) nav(path);
   }
 
   async function readAll() {
