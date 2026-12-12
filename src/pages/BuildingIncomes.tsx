@@ -6,7 +6,7 @@ import { ddmmyyyy, monthRange, rangeLabel, todayVN, type DateRange } from "../li
 import { parseMoney, vnd } from "../lib/money";
 import { Combo, Empty, Sheet, TopBar } from "../components/ui";
 import "../office.css";
-import { HANDOVER_LABEL, INC_COLS, INCOME_METHOD, OTHER_INCOME_CATS, otherIncomeOptions, saveIncome,
+import { HANDOVER_LABEL, INC_COLS, INCOME_METHOD, INCOME_RATES, incomeDefaultRate, OTHER_INCOME_CATS, otherIncomeOptions, saveIncome,
   type Handover, type IncomeMethod, type OtherIncome } from "../lib/income";
 
 /** Thu khác của toà (ngoài tiền phòng): gửi xe vãng lai, giặt sấy, bán phế liệu, đền bù… (SQL 099).
@@ -121,7 +121,7 @@ export default function BuildingIncomes({ buildingId, embedded, range }: { build
             <dl className="kv" style={{ margin: 0 }}>
               <dt>Ngày thu</dt><dd className="num">{ddmmyyyy(view.received_on)}</dd>
               <dt>Khoản thu</dt><dd>{view.category}</dd>
-              <dt>Số tiền</dt><dd className="num"><b>{vnd(view.amount)}</b></dd>
+              <dt>Số tiền</dt><dd className="num"><b>{vnd(view.amount)}</b>{view.vat_rate != null ? <span className="muted small"> · trước thuế {vnd(view.pre_amount)}, thuế {Number(view.vat_rate)}% {vnd(view.vat_amount)}</span> : null}</dd>
               <dt>Nội dung</dt><dd style={{ whiteSpace: "pre-wrap" }}>{view.note || "—"}</dd>
               <dt>Người nộp</dt><dd>{view.payer_name || "—"}</dd>
               <dt>Hình thức</dt><dd>{view.method === "chuyen_khoan" ? "Chuyển khoản" : "Tiền mặt"}</dd>
@@ -148,6 +148,8 @@ function IncomeSheet({ open, item, buildingId, onClose, onDone }: {
   const [d, setD] = useState(todayVN());
   const [cat, setCat] = useState<string>("Gửi xe vãng lai");
   const [amt, setAmt] = useState("");
+  const [pre, setPre] = useState("");
+  const [rate, setRate] = useState(8);
   const [note, setNote] = useState("");
   const [payerName, setPayerName] = useState("");
   const [method, setMethod] = useState<IncomeMethod>("tien_mat");
@@ -155,6 +157,8 @@ function IncomeSheet({ open, item, buildingId, onClose, onDone }: {
   useEffect(() => {
     if (!open) return;
     setD(item?.received_on ?? todayVN()); setCat(item?.category ?? "Gửi xe vãng lai"); setAmt(item ? String(item.amount) : "");
+    const r0 = item?.vat_rate != null ? Number(item.vat_rate) : incomeDefaultRate(item?.category ?? "Gửi xe vãng lai");
+    setRate(r0); setPre(item ? String(Math.round(Number(item.amount) / (1 + r0 / 100))) : "");
     setNote(item?.note ?? ""); setPayerName(item?.payer_name ?? ""); setMethod(item?.method ?? "tien_mat");
   }, [open, item]);
   async function submit(e: FormEvent) {
@@ -163,7 +167,7 @@ function IncomeSheet({ open, item, buildingId, onClose, onDone }: {
     if (!a || a <= 0) { toast("Nhập số tiền thu."); return; }
     setBusy(true);
     try {
-      await saveIncome({ id: item?.id, building: buildingId, date: d, category: cat, amount: a, note, method, payer: payerName });
+      await saveIncome({ id: item?.id, building: buildingId, date: d, category: cat, amount: a, note, method, payer: payerName, vatRate: rate });
       toast(item ? "Đã sửa khoản thu." : method === "tien_mat" ? "Đã ghi khoản thu. Nhớ nộp tiền mặt cho Kế toán trong 24 giờ." : "Đã ghi khoản thu."); onDone();
     } catch (ex) { toast((ex as Error).message); }
     setBusy(false);
@@ -174,9 +178,33 @@ function IncomeSheet({ open, item, buildingId, onClose, onDone }: {
       <form className="stack" onSubmit={submit}>
         <div className="row" style={{ flexWrap: "nowrap", gap: 8 }}>
           <label className="field" style={{ flex: 1 }}><span>Ngày thu</span><input id="in-d" className="input" type="date" value={d} max={todayVN()} onChange={(e) => setD(e.target.value)} /></label>
-          <label className="field" style={{ flex: 1 }}><span>Khoản thu</span><Combo id="in-cat" value={cat} options={catOpts} onChange={setCat} label="Khoản thu" /></label>
+          <label className="field" style={{ flex: 1 }}><span>Khoản thu</span><Combo id="in-cat" value={cat} options={catOpts} label="Khoản thu" onChange={(c) => {
+            setCat(c); const r = incomeDefaultRate(c); setRate(r);
+            const a = parseMoney(amt); if (a) setPre(String(Math.round(a / (1 + r / 100))));
+          }} /></label>
         </div>
-        <label className="field"><span>Số tiền (đ) *</span><input id="in-amt" className="input num" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} required /></label>
+        <div className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+          <label className="field" style={{ flex: "1 1 140px" }}><span>Tiền trước thuế (đ)</span>
+            <input id="in-pre" className="input num" inputMode="decimal" value={pre} onChange={(e) => {
+              setPre(e.target.value); const p2 = parseMoney(e.target.value);
+              setAmt(p2 != null && e.target.value.trim() ? String(Math.round(p2 * (1 + rate / 100))) : "");
+            }} /></label>
+          <label className="field" style={{ flex: "1 1 140px" }}><span>Thuế suất</span>
+            <Combo id="in-rate" value={String(rate)} options={INCOME_RATES} label="Thuế suất" onChange={(v) => {
+              const r = Number(v); setRate(r); const a = parseMoney(amt); if (a) setPre(String(Math.round(a / (1 + r / 100))));
+            }} /></label>
+        </div>
+        <div className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+          <label className="field" style={{ flex: "1 1 140px" }}><span>Tiền thuế (đ)</span>
+            <output className="input num" style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", background: "var(--surface-2)", color: "var(--muted)" }}>
+              {(() => { const a = parseMoney(amt), p2 = parseMoney(pre); return a && p2 != null ? vnd(Math.round(a) - Math.round(p2)) : "0 đ"; })()}</output></label>
+          <label className="field" style={{ flex: "1 1 140px" }}><span>Số tiền thu, đã gồm thuế (đ) *</span>
+            <input id="in-amt" className="input num" inputMode="decimal" value={amt} onChange={(e) => {
+              setAmt(e.target.value); const a2 = parseMoney(e.target.value);
+              setPre(a2 != null && e.target.value.trim() ? String(Math.round(a2 / (1 + rate / 100))) : "");
+            }} required /></label>
+        </div>
+        {cat === "Tiền cọc" ? <small className="muted">Tiền cọc không tính doanh thu, báo cáo ghi vào cột tiền cọc.</small> : null}
         <label className="field"><span>Nội dung</span><input id="in-note" className="input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="VD: Gửi xe khách vãng lai 3 ngày, bán thùng giấy" /></label>
         <label className="field"><span>Người nộp tiền (không bắt buộc)</span><input id="in-payer" className="input" maxLength={100} value={payerName} onChange={(e) => setPayerName(e.target.value)} placeholder="VD: Khách phòng 201, vựa phế liệu" /></label>
         <label className="field"><span>Hình thức</span><Combo id="in-method" value={method} options={methodOpts} onChange={setMethod} label="Hình thức" />
