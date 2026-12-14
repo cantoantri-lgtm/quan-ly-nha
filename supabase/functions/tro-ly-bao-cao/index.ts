@@ -20,7 +20,7 @@ const MODELS = (Deno.env.get("GEMINI_MODEL_BAO_CAO") ?? "gemini-3.6-flash:low,ge
   .split(",").map((s) => s.trim()).filter(Boolean)
   .map((s) => { const [model, level] = s.split(":"); return { model, level }; });
 
-const SOURCES = ["Phòng & lấp đầy", "Hợp đồng & CCCD", "Điện các phòng & toà", "Doanh thu & công nợ", "Chi phí & ngân sách", "Công việc & dự án"];
+const SOURCES = ["Phòng & lấp đầy", "Hợp đồng & CCCD", "Điện các phòng & toà", "Doanh thu & công nợ", "Chi phí & ngân sách", "Công việc & dự án", "Lưu trú qua ngày"];
 const PRIORITIES = ["thap", "binh_thuong", "cao", "gap"];
 const HOURLY_LIMIT = 40;
 
@@ -124,11 +124,12 @@ const RULES = `Quy tắc:
 6. chart: chọn 1 biểu đồ giúp hiểu nhất. Tiền tính theo triệu đồng (làm tròn 1 chữ số). labels tối đa 12. Không có số liệu phù hợp thì type "none" và mảng rỗng.
 7. sources: chỉ các nhóm dữ liệu thực sự dùng.
 8. Câu ngắn, tiếng Việt có dấu, giọng báo cáo cho chủ doanh nghiệp. Không dùng gạch ngang dài.
-9. Công ty nghỉ Chủ nhật. Toà khách sạn cho thuê theo đêm nên không có hợp đồng tháng.
+9. Công ty nghỉ Chủ nhật. Phòng cho thuê theo đêm (lưu trú qua ngày) không có hợp đồng tháng. Một toà có thể vừa có phòng thuê tháng vừa có phòng thuê theo đêm (VD 89CMT8): đừng kết luận toà "không có lưu trú qua ngày" khi "Lưu trú qua ngày" có số liệu của toà đó.
 10. Câu hỏi ngoài phạm vi số liệu kinh doanh (VD chuyện riêng, lương, thông tin cá nhân khách) thì từ chối lịch sự trong summary, các mảng để rỗng.
 11. "Hợp đồng & CCCD" chỉ có trạng thái theo phòng (đã có hợp đồng chưa, đủ giấy tờ chưa, thiếu số / đồng ý lưu / ảnh), không có tên hay số giấy tờ. Trả lời được câu hỏi phòng nào đã / chưa có hợp đồng, phòng nào thiếu CCCD; liệt kê mã phòng theo toà. Không đoán tên khách.
 12. "Điện các phòng & toà": kỳ ghi điện hiện tại (current_period), từng toà có số phòng cần ghi, đã ghi, danh sách mã phòng chưa ghi (rooms_not_recorded), kWh từng phòng kỳ này và kỳ trước (room_kwh), và bảng so sánh compare theo kỳ: building_kwh (đồng hồ tổng toà), rooms_kwh (tổng các phòng), diff_kwh và diff_pct (chênh lệch). Câu hỏi về phòng chưa ghi số điện: liệt kê mã phòng theo toà. Phòng tăng hoặc giảm điện bất thường: so kwh_this với kwh_prev (từ 30% trở lên là đáng chú ý). Chênh lệch toà: chỉ kết luận khi complete = true; nếu building_kwh null thì nói toà chưa ghi đồng hồ tổng điện; nếu còn phòng chưa ghi thì nói chênh lệch chưa chính xác. Chênh lệch trên 15% là cao, gợi ý kiểm tra điện khu chung, phòng trống, đồng hồ hoặc câu trộm. Tiền điện = kWh × elec_price.
-13. tables: LUÔN có ít nhất 1 bảng số liệu (tối đa 2), kể cả khi đã có kpis và chart. Người dùng nêu dòng/cột cụ thể thì làm đúng các dòng/cột đó, đúng thứ tự và đúng tên cột họ dùng. Không nêu thì tự chọn bảng chi tiết nhất cho câu hỏi (thường dòng là toà, sale, phòng hoặc tháng). Mỗi ô là chuỗi đã định dạng theo quy tắc 2; cột số đặt numeric = true. Số lượng phòng ghi số nguyên. Có thể cộng được thì thêm dòng tổng (total, đủ số cột, ô đầu "Tổng"), không thì total rỗng. Ô không có trong DỮ LIỆU ghi "–" và nói rõ trong summary là chưa có dữ liệu đó. Tối đa 8 cột, 40 dòng; nhiều hơn thì giữ các dòng quan trọng nhất và ghi rõ trong tiêu đề bảng.`;
+13. tables: LUÔN có ít nhất 1 bảng số liệu (tối đa 2), kể cả khi đã có kpis và chart. Người dùng nêu dòng/cột cụ thể thì làm đúng các dòng/cột đó, đúng thứ tự và đúng tên cột họ dùng. Không nêu thì tự chọn bảng chi tiết nhất cho câu hỏi (thường dòng là toà, sale, phòng hoặc tháng). Mỗi ô là chuỗi đã định dạng theo quy tắc 2; cột số đặt numeric = true. Số lượng phòng ghi số nguyên. Có thể cộng được thì thêm dòng tổng (total, đủ số cột, ô đầu "Tổng"), không thì total rỗng. Ô không có trong DỮ LIỆU ghi "–" và nói rõ trong summary là chưa có dữ liệu đó. Tối đa 8 cột, 40 dòng; nhiều hơn thì giữ các dòng quan trọng nhất và ghi rõ trong tiêu đề bảng.
+14. "Lưu trú qua ngày": toà có phòng thuê theo đêm (khách OTA Booking.com, Trip.com, Expedia và khách trực tiếp). Đọc note trong dữ liệu. Báo cáo doanh số lưu trú: dùng theo_thang (đêm bán, đêm có sẵn, công suất %, doanh thu, hoa hồng OTA, thực nhận, ADR = giá bán bình quân mỗi đêm, RevPAR = doanh thu trên mỗi đêm phòng có sẵn), theo_kenh (so sánh kênh và % hoa hồng), theo_loai_phong (ADR từng loại, so với giá niêm yết nếu có), huy_dat_phong và ti_le_huy, toa.hom_nay (khách đang ở, đến / đi hôm nay, chưa hoàn tất nhận phòng, chưa xếp phòng 7 ngày tới, quá ngày trả chưa trả phòng), toa.tien (khách trả tại chỗ chưa thu, OTA chưa chuyển tiền về). Tháng "đặt trước" là số đã đặt, ghi rõ là chưa chắc chắn; "tháng này" gồm cả đêm đã đặt tới cuối tháng. Doanh thu lưu trú tính theo đêm ở nên có thể khác "Doanh thu & công nợ" (tiền thực thu); khi nói về lưu trú thì dùng số của "Lưu trú qua ngày". Không có tên khách, không đoán tên.`;
 
 // Model bận (503, 500, 502, 504), hết lượt riêng của model (429) hoặc chờ quá lâu: chuyển sang model kế tiếp
 const BUSY = [429, 500, 502, 503, 504];
@@ -223,11 +224,12 @@ async function loadData(db: SupabaseClient) {
     db.rpc("ai_work"),
     db.rpc("ai_contracts", { p_building: null }),
     db.rpc("ai_electricity", { p_building: null }),
+    db.rpc("ai_stays", { p_building: null, p_from: null, p_to: null }),
   ]);
   const err = calls.find((c) => c.error)?.error;
   if (err) throw new Error("db:" + err.message);
-  const [b, occ, rev, cost, work, ctr, elec] = calls.map((c) => c.data);
-  return { "Danh sách toà": b, "Phòng & lấp đầy": occ, "Hợp đồng & CCCD": ctr, "Điện các phòng & toà": elec, "Doanh thu & công nợ": rev, "Chi phí & ngân sách": cost, "Công việc & dự án": work };
+  const [b, occ, rev, cost, work, ctr, elec, stays] = calls.map((c) => c.data);
+  return { "Danh sách toà": b, "Phòng & lấp đầy": occ, "Hợp đồng & CCCD": ctr, "Điện các phòng & toà": elec, "Doanh thu & công nợ": rev, "Chi phí & ngân sách": cost, "Công việc & dự án": work, "Lưu trú qua ngày": stays };
 }
 
 Deno.serve(async (req) => {
@@ -278,7 +280,7 @@ Deno.serve(async (req) => {
       }
       const data = await loadData(db);
       const system = `Bạn là chuyên viên phân tích kinh doanh của Next Living, công ty cho thuê căn hộ dịch vụ và khách sạn tại TP.HCM. Hôm nay ${today}, tuần bắt đầu ${week}.
-Nhiệm vụ: lập NHẬN ĐỊNH TUẦN cho chủ doanh nghiệp. Chọn 3 điểm quan trọng nhất trong toàn bộ số liệu (ưu tiên: lấp đầy giảm, phòng trống lâu, công nợ quá hạn, chi phí tăng bất thường, dự án chậm, việc trễ hạn). summary nêu 3 điểm đó gọn trong 3 câu. kpis là 4 chỉ số: lấp đầy, doanh thu tháng, công nợ quá hạn, dự án/việc trễ.
+Nhiệm vụ: lập NHẬN ĐỊNH TUẦN cho chủ doanh nghiệp. Chọn 3 điểm quan trọng nhất trong toàn bộ số liệu (ưu tiên: lấp đầy giảm, phòng trống lâu, công nợ quá hạn, chi phí tăng bất thường, dự án chậm, việc trễ hạn; với lưu trú qua ngày: công suất thấp, đơn huỷ nhiều, khách chưa hoàn tất nhận phòng, tiền OTA chưa về). summary nêu 3 điểm đó gọn trong 3 câu. kpis là 4 chỉ số: lấp đầy, doanh thu tháng, công nợ quá hạn, dự án/việc trễ.
 ${RULES}`;
       const contents = [{ role: "user", parts: [{ text: `DỮ LIỆU (JSON):\n${JSON.stringify(data)}\n\nLập nhận định tuần.` }] }];
       const { model, data: out } = await callGemini(key, contents, system);
@@ -307,7 +309,18 @@ ${RULES}`;
         if (error) throw new Error("db:" + error.message);
         return ((data ?? []) as Record<string, unknown>[]).filter((r) => !pick.size || pick.has(String(r.building_id)));
       };
-      const [cur, prev] = await Promise.all([load(body.from!, body.to!), load(body.prev_from!, body.prev_to!)]);
+      const stays = async (f: string, t: string) => {
+        const { data, error } = await db.rpc("ai_stays", { p_building: null, p_from: f, p_to: t });
+        if (error) { console.error("ai_stays", error.message); return null; }
+        const d = data as Record<string, unknown> & { toa?: { building_id: string; code: string }[] };
+        if (!d?.toa?.length) return null;
+        const codes = new Set(d.toa.filter((x) => !pick.size || pick.has(String(x.building_id))).map((x) => x.code));
+        if (!codes.size) return null;
+        const keep = (v: unknown) => (Array.isArray(v) ? v.filter((r: Record<string, unknown>) => codes.has(String(r.toa ?? r.code))) : v);
+        return { note: d.note, toa: keep(d.toa), theo_thang: keep(d.theo_thang), theo_kenh: keep(d.theo_kenh), theo_loai_phong: keep(d.theo_loai_phong), huy_dat_phong: keep(d.huy_dat_phong) };
+      };
+      const [cur, prev, stayCur, stayPrev] = await Promise.all([load(body.from!, body.to!), load(body.prev_from!, body.prev_to!),
+        stays(body.from!, body.to!), stays(body.prev_from!, body.prev_to!)]);
       const n = (v: unknown) => Number(v ?? 0);
       const sumBy = (rows: Record<string, unknown>[], keyOf: (r: Record<string, unknown>) => string, label: (r: Record<string, unknown>) => string) => {
         const m = new Map<string, Record<string, number | string>>();
@@ -334,6 +347,7 @@ ${RULES}`;
         theo_toa: sumBy(cur, (r) => String(r.code), (r) => String(r.code)),
         theo_sale: sumBy(cur, (r) => String(r.sale_name ?? "Chưa gán sale"), (r) => String(r.sale_name ?? "Chưa gán sale")),
         theo_lead_sale: sumBy(cur, (r) => String(r.lead_name ?? "-"), (r) => String(r.lead_name ?? "-")),
+        luu_tru_qua_ngay_ky_nay: stayCur, luu_tru_qua_ngay_ky_truoc: stayPrev ? { theo_thang: stayPrev.theo_thang, theo_kenh: stayPrev.theo_kenh } : null,
         ghi_chu: [
           "Doanh thu = tiền THỰC THU trong tháng: hoá đơn tính theo ngày thu (hoá đơn tháng 12 gồm tiền phòng T12 và điện nước kỳ T11), phiếu thu khách, thu khác. Tiền cọc (coc_nhan) tách riêng, KHÔNG tính vào doanh thu.",
           "Hạn thu ngày 3 hằng tháng. Chưa thu sau ngày 3 là công nợ quá hạn; ngày 1–3 là phải thu chưa đến hạn. Công nợ tháng đã qua chốt tại cuối tháng đó.",
@@ -346,6 +360,7 @@ Nhiệm vụ: viết BÁO CÁO KINH DOANH kỳ ${body.label} cho chủ doanh ngh
 summary: 3 câu, nêu doanh thu, lợi nhuận, lấp đầy và so với kỳ trước (nếu kỳ trước có số). kpis: doanh thu, lợi nhuận, lấp đầy, công nợ quá hạn.
 causes: vì sao toà hoặc sale tốt/kém (lấp đầy thấp, chi phí thuê cao so với doanh thu, công nợ dồn, khách trả trễ sau ngày 3 làm doanh thu tháng thấp…).
 solutions: việc cụ thể theo toà hoặc theo sale, có số. chart: type "none" (trang đã có biểu đồ).
+Nếu luu_tru_qua_ngay_ky_nay có số liệu: thêm 1 câu về lưu trú qua ngày trong summary (đêm bán, công suất, doanh thu, kênh chính) và 1 bảng riêng "Lưu trú qua ngày" (dòng là toà hoặc kênh: đêm bán, công suất, doanh thu, hoa hồng OTA, ADR). Doanh thu lưu trú tính theo đêm ở, không cộng lại vào doanh thu thực thu.
 Văn viết thẳng, câu ngắn, không sáo rỗng, không mở đầu kiểu "Trong kỳ này". Không dùng gạch ngang dài.
 ${RULES}`;
       const contents = [{ role: "user", parts: [{ text: `DỮ LIỆU (JSON):\n${JSON.stringify(data)}\n\nViết báo cáo kinh doanh.` }] }];
