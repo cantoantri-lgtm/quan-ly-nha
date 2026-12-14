@@ -206,6 +206,12 @@ function EditSheet({ person, members, onClose, onChanged, onCred }: {
   const [bIds, setBIds] = useState<string[]>(members.filter((m) => m.user_id === person.id).map((m) => m.building_id));
   // Admin hỗ trợ sale (SQL 153): làm như sale ở các toà được gán, không tính doanh số
   const [hoTro, setHoTro] = useState(members.some((m) => m.user_id === person.id && m.ho_tro));
+  // Chức danh Sale admin ở sơ đồ tổ chức (SQL 172): luôn là hỗ trợ sale, CSDL tự bật
+  const [saleAdmin, setSaleAdmin] = useState(false);
+  useEffect(() => {
+    void supabase.from("org_staff").select("id").eq("profile_id", person.id).eq("sale_admin", true).maybeSingle()
+      .then(({ data }) => { if (data) { setSaleAdmin(true); setHoTro(true); } });
+  }, [person.id]);
   const [phone, setPhone] = useState(person.phone ?? "");
   const [leave, setLeave] = useState(person.annual_leave_days == null ? "" : String(Number(person.annual_leave_days)).replace(".", ","));
   const [busy, setBusy] = useState(false);
@@ -295,8 +301,8 @@ function EditSheet({ person, members, onClose, onChanged, onCred }: {
         {role !== "quan_ly" && role !== "cong_tac_vien" ? (<div className="field"><span>Làm ở toà nào</span><BuildingChecks value={bIds} onChange={setBIds} /></div>) : null}
         {role !== "quan_ly" && role !== "cong_tac_vien" && bIds.length ? (
           <label className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
-            <input type="checkbox" checked={hoTro} onChange={(e) => setHoTro(e.target.checked)} style={{ marginTop: 4 }} />
-            <span className="small">Admin hỗ trợ sale ở các toà trên: làm được mọi việc như sale (khách tháng và khách lưu trú qua ngày), không tính doanh số.</span>
+            <input type="checkbox" checked={hoTro || saleAdmin} disabled={saleAdmin} onChange={(e) => setHoTro(e.target.checked)} style={{ marginTop: 4 }} />
+            <span className="small">Admin hỗ trợ sale ở các toà trên: làm được mọi việc như sale (khách tháng và khách lưu trú qua ngày), không tính doanh số.{saleAdmin ? " Người này giữ chức danh Sale admin ở sơ đồ tổ chức nên luôn bật." : ""}</span>
           </label>
         ) : null}
         {err ? <div className="error-box" role="alert">{err}</div> : null}

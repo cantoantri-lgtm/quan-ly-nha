@@ -6,6 +6,8 @@ export type Staff = {
   /** Ngày kết thúc tập sự / thử việc (migration 071) */
   trial_end?: string | null;
   duty: "nhan_su" | "ke_toan" | "giam_doc" | "mua_hang" | null; is_leader: boolean; sort: number;
+  /** Sale admin (SQL 172): hỗ trợ sale, không tính doanh số, không hiện là sale trong báo cáo */
+  sale_admin?: boolean;
 };
 export type Pay = { staff_id: string; base_salary: number | null; note: string | null };
 export type Scale = { level: number; rank: number; base_salary: number };

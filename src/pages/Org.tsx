@@ -13,16 +13,16 @@ import "../org.css";
 type Draft = {
   id: string | null; person_name: string; position: string; department_id: string; team: string; level: string; rank: string;
   status: string; hire_note: string; profile_id: string; duty: string; is_leader: boolean; salary: string; legacy: string;
-  trial_end: string; teamNew: boolean;
+  trial_end: string; teamNew: boolean; sale_admin: boolean;
 };
 const blank = (dept: string): Draft => ({
   id: null, person_name: "", position: "", department_id: dept, team: "", level: "1", rank: "1", status: "co", hire_note: "",
-  profile_id: "", duty: "", is_leader: false, salary: "", legacy: "", trial_end: "", teamNew: false,
+  profile_id: "", duty: "", is_leader: false, salary: "", legacy: "", trial_end: "", teamNew: false, sale_admin: false,
 });
 const isTemp = (id: string) => id.startsWith("new-");
 const rowOf = (s: Staff) => ({
   person_name: s.person_name, position: s.position, department_id: s.department_id, team: s.team, level: s.level, rank: s.rank,
-  status: s.status, hire_note: s.hire_note, profile_id: s.profile_id, duty: s.duty, is_leader: s.is_leader,
+  status: s.status, hire_note: s.hire_note, profile_id: s.profile_id, duty: s.duty, is_leader: s.is_leader, sale_admin: !!s.sale_admin,
   trial_end: s.status === "tap_su" || s.status === "thu_viec" ? s.trial_end ?? null : null,
 });
 
@@ -97,7 +97,7 @@ export default function Org() {
     setEdit({
       id: s.id, person_name: s.person_name ?? "", position: s.position, department_id: s.department_id ?? "", team: s.team ?? "",
       level: s.level ? String(s.level) : "", rank: s.rank ? String(s.rank) : "", status: s.status, hire_note: s.hire_note ?? "",
-      profile_id: s.profile_id ?? "", duty: s.duty ?? "", is_leader: s.is_leader, salary: payOf(s.id) != null ? String(payOf(s.id)) : "",
+      profile_id: s.profile_id ?? "", duty: s.duty ?? "", is_leader: s.is_leader, sale_admin: !!s.sale_admin, salary: payOf(s.id) != null ? String(payOf(s.id)) : "",
       legacy: s.profile_id ? "" : (s.person_name ?? ""), trial_end: s.trial_end ?? "", teamNew: false,
     });
   }
@@ -127,7 +127,7 @@ export default function Org() {
       id, person_name: edit.person_name.trim() || null, position: edit.position.trim(), department_id: edit.department_id || null,
       team: edit.team.trim() || null, level: edit.level ? Number(edit.level) : null, rank: edit.rank ? Number(edit.rank) : null,
       status: edit.status as Staff["status"], hire_note: edit.hire_note.trim() || null, profile_id: edit.profile_id || null,
-      duty: (edit.duty || null) as Staff["duty"], is_leader: edit.is_leader,
+      duty: (edit.duty || null) as Staff["duty"], is_leader: edit.is_leader, sale_admin: edit.sale_admin && !edit.is_leader,
       trial_end: (edit.status === "tap_su" || edit.status === "thu_viec") && edit.trial_end ? edit.trial_end : null,
       sort: old?.sort ?? (Math.max(0, ...staff.map((x) => x.sort)) + 1),
     };
@@ -217,6 +217,7 @@ export default function Org() {
           {s.status !== "co" ? <span className={`badge ${s.status}`}>{STATUS_LABEL[s.status]}{s.trial_end && (s.status === "tap_su" || s.status === "thu_viec") ? ` đến ${ddmm(s.trial_end)}` : ""}</span> : null}
           {s.trial_end && (s.status === "tap_su" || s.status === "thu_viec") && s.trial_end < todayVN() ? <span className="badge overdue">Quá hạn đánh giá</span> : null}
           {s.is_leader ? <span className="badge lead">Leader</span> : null}
+          {s.sale_admin ? <span className="badge duty" title="Hỗ trợ sale, không tính doanh số, không hiện trong báo cáo theo sale">Sale admin</span> : null}
           {s.duty ? <span className="badge duty">{DUTY_NAME[s.duty]}</span> : null}
           {s.profile_id ? <span className="badge acc" title={accountName(s.profile_id) ?? ""}>Có tài khoản</span> : STAFFED.has(s.status) && s.person_name ? <span className="badge noacc">Chưa có tài khoản</span> : null}
         </div>
@@ -230,7 +231,7 @@ export default function Org() {
     <li className={`ot-person st-${s.status}`}>
       <b>{s.person_name ?? "Tuyển mới"}</b>
       <span>{s.position}</span>
-      {s.is_leader || s.duty || s.status === "tap_su" || s.status === "thu_viec" ? <em>{[s.status === "tap_su" || s.status === "thu_viec" ? `${STATUS_LABEL[s.status]}${s.trial_end ? ` đến ${ddmm(s.trial_end)}` : ""}` : "", s.is_leader ? "Leader" : "", s.duty ? DUTY_NAME[s.duty].split(" (")[0] : ""].filter(Boolean).join(" · ")}</em> : null}
+      {s.is_leader || s.sale_admin || s.duty || s.status === "tap_su" || s.status === "thu_viec" ? <em>{[s.status === "tap_su" || s.status === "thu_viec" ? `${STATUS_LABEL[s.status]}${s.trial_end ? ` đến ${ddmm(s.trial_end)}` : ""}` : "", s.is_leader ? "Leader" : "", s.sale_admin ? "Sale admin" : "", s.duty ? DUTY_NAME[s.duty].split(" (")[0] : ""].filter(Boolean).join(" · ")}</em> : null}
       {s.hire_note ? <small>{s.hire_note}</small> : null}
       {canEdit ? <button className="ot-edit" aria-label={`Sửa ${s.person_name ?? s.position}`} onClick={() => open(s)}>Sửa</button> : null}
     </li>
@@ -445,7 +446,8 @@ export default function Org() {
               <label className="field dn-span2"><span>Ghi chú tuyển dụng</span>
                 <input className="input" value={edit.hire_note} onChange={(e) => setEdit({ ...edit, hire_note: e.target.value })} placeholder="VD: Cần có người T3/2027" /></label>
             </div>
-            <label className="check-row"><input type="checkbox" checked={edit.is_leader} onChange={(e) => setEdit({ ...edit, is_leader: e.target.checked })} /> Là Leader của nhóm (duyệt bước đầu cho người cùng nhóm)</label>
+            <label className="check-row"><input type="checkbox" checked={edit.is_leader} onChange={(e) => setEdit({ ...edit, is_leader: e.target.checked, sale_admin: e.target.checked ? false : edit.sale_admin })} /> Là Leader của nhóm (duyệt bước đầu cho người cùng nhóm)</label>
+            <label className="check-row"><input type="checkbox" checked={edit.sale_admin} disabled={edit.is_leader} onChange={(e) => setEdit({ ...edit, sale_admin: e.target.checked })} /> Sale admin: hỗ trợ sale ở các toà được gán, không tính doanh số, không hiện trong báo cáo theo sale</label>
             {err ? <div className="error-box" role="alert">{err}</div> : null}
             <button className="btn block">Áp dụng</button>
             <p className="muted small" style={{ margin: 0 }}>“Áp dụng” chỉ ghi vào bản nháp. Bấm “Lưu” ở trang sơ đồ để ghi vào hệ thống, hoặc “Trở về” để bỏ thay đổi.</p>
