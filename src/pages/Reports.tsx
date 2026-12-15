@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { friendlyError, supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
@@ -12,6 +12,8 @@ import ReconcileTab from "../components/ReconcileTab";
 import "../biz.css";
 import Pivot, { withSales, type Dim, type SaleMap, type WithSale } from "../components/Pivot";
 import "../reports.css";
+import { exportDomTable, exportReport, type XRow } from "../lib/xlsx";
+import XlsxBtn from "../components/XlsxBtn";
 
 type Tab = "chot_thang" | "thu_chi" | "lap_day" | "luu_tru" | "phan_anh" | "loi_nhuan" | "so_thu_chi" | "chi_phi" | "doi_soat";
 type Group = "toa" | "nhan_vien" | "lead" | "sale" | "lead_sale" | "quan_ly" | "kenh";
@@ -28,6 +30,12 @@ const n0 = (x: number | string | null | undefined) => Number(x ?? 0);
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : 0);
 const dmy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 const monthStart = (iso: string) => iso.slice(0, 7) + "-01";
+const kyLabel = (from: string, to: string) => `Từ ${dmy(from)} đến ${dmy(to)}`;
+const ALL_GROUPS: G[] = [...CASH_GROUPS, ...STAY_GROUPS, ...FB_GROUPS];
+const theo = (g: Group) => `theo ${(ALL_GROUPS.find((x) => x.k === g)?.t ?? "").toLowerCase()}`;
+/** Thông tin xuất Excel cho bảng mở xuống */
+const xl = (name: string, title: string, from: string, to: string, g?: Group) =>
+  ({ file: `${name}${g ? "_" + g : ""}_${from}_${to}.xlsx`, sheet: title, title: `${title.toUpperCase()}${g ? " " + theo(g) : ""}`, sub: kyLabel(from, to) });
 
 type FB = { grp_key: string; grp_name: string; total: number; cho_cong_ty: number; cho_khach: number; da_dong: number; chua_tra_loi: number; avg_reply_hours: number | null };
 
@@ -156,7 +164,7 @@ function CashTab({ from, to, group, isManager }: { from: string; to: string; gro
       </div>
       <Status rows={waiting ? null : rows} err={err} />
       {rows && rows.length && !waiting ? (
-        <Pivot facts={facts} dims={dims} zero={caZero} add={caAdd} order={caOrder} total={sum}
+        <Pivot facts={facts} dims={dims} zero={caZero} add={caAdd} order={caOrder} total={sum} exportAs={xl("Bao-cao-thu-chi", "Báo cáo thu chi", from, to, group)}
           totalLabel={overlaps(group) ? "Cộng (theo toà, không trùng)" : "Cộng"}
           head={<><th>Tiền phòng</th><th>Phiếu thu</th><th>Thuê đêm</th><th>Thu</th>{isManager ? <><th>Chi</th><th>Thu - chi</th></> : null}<th>Cọc (riêng)</th></>}
           cells={(a) => <><td><Money v={a.tp} /></td><td><Money v={a.pt} /></td><td><Money v={a.dem} /></td><td><b><Money v={a.thu} /></b></td>
@@ -198,7 +206,7 @@ function OccTab({ from, to, group }: { from: string; to: string; group: Group })
       </div>
       <Status rows={waiting ? null : rows} err={err} />
       {rows && rows.length && !waiting ? (
-        <Pivot facts={facts} dims={dims} zero={oaZero} add={oaAdd} total={t}
+        <Pivot facts={facts} dims={dims} zero={oaZero} add={oaAdd} total={t} exportAs={xl("Bao-cao-lap-day", "Báo cáo lấp đầy", from, to, group)}
           totalLabel={many ? "Cộng (theo toà, không trùng)" : "Cộng"}
           head={<>{many ? <th>Số toà</th> : null}<th>Phòng</th><th>Đang ở</th><th>Trống</th><th>Sửa / giữ</th><th>Hôm nay</th><th>Trong kỳ</th></>}
           cells={(a, d) => {
@@ -246,7 +254,7 @@ function StayTab({ from, to, group }: { from: string; to: string; group: Group }
       </div>
       <Status rows={waiting ? null : base} err={err} />
       {base.length && !waiting ? (
-        <Pivot facts={facts} dims={dims} zero={saZero} add={saAdd} order={(a) => a.rev} total={t}
+        <Pivot facts={facts} dims={dims} zero={saZero} add={saAdd} order={(a) => a.rev} total={t} exportAs={xl("Bao-cao-luu-tru", "Báo cáo lưu trú qua ngày", from, to, group)}
           totalLabel={many ? "Cộng (theo toà, không trùng)" : "Cộng"}
           head={<>{!byCh ? <th>Công suất</th> : null}<th>Đêm có khách</th><th>Doanh thu</th><th>ADR</th>{!byCh ? <th>RevPAR</th> : null}<th>Hoa hồng</th><th>Còn lại</th></>}
           cells={(a) => <>
@@ -266,6 +274,7 @@ function StayTab({ from, to, group }: { from: string; to: string; group: Group }
 
 function FbTab({ from, to, group }: { from: string; to: string; group: Group }) {
   const { rows, err } = useRpc<FB>("report_feedback", { p_from: from, p_to: to, p_group: group });
+  const tbl = useRef<HTMLTableElement>(null);
   const t = useMemo(() => {
     const s = { total: 0, open: 0, wait: 0, closed: 0, none: 0 };
     (rows ?? []).forEach((r) => { s.total += r.total; s.open += r.cho_cong_ty; s.wait += r.cho_khach; s.closed += r.da_dong; s.none += r.chua_tra_loi; });
@@ -278,8 +287,9 @@ function FbTab({ from, to, group }: { from: string; to: string; group: Group }) 
         <div className="rpt-kpi"><b className={t.none ? "neg" : ""}>{t.none}</b><span>Chưa ai trả lời</span></div>
       </div>
       <Status rows={rows} err={err} />
+      {rows && rows.length ? <XlsxBtn onClick={() => tbl.current ? exportDomTable(tbl.current, `Bao-cao-phan-anh_${group}_${from}_${to}.xlsx`, { sheet: "Phản ánh", title: `BÁO CÁO PHẢN ÁNH ${theo(group).toUpperCase()}`, sub: kyLabel(from, to) }) : undefined} /> : null}
       {rows && rows.length ? (
-        <div className="rpt-wrap"><table className="rpt">
+        <div className="rpt-wrap"><table className="rpt" ref={tbl}>
           <thead><tr><th>{group === "toa" ? "Toà nhà" : group === "lead" ? "Lead Sale (người trả lời đầu)" : "Nhân viên (trả lời đầu)"}</th><th>Tổng</th><th>Chờ công ty</th><th>Chờ khách</th><th>Đã đóng</th><th>Chưa trả lời</th><th>Trả lời TB (giờ)</th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.grp_key}><td>{r.grp_name}</td><td><b className="num">{r.total}</b></td><td className="num">{r.cho_cong_ty}</td><td className="num">{r.cho_khach}</td><td className="num">{r.da_dong}</td>
@@ -328,7 +338,7 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
       </div>
       <Status rows={rows} err={err} />
       {rows && facts.length ? (
-        <Pivot facts={facts} dims={P_DIMS} zero={paZero} add={paAdd} order={paLn} total={t}
+        <Pivot facts={facts} dims={P_DIMS} zero={paZero} add={paAdd} order={paLn} total={t} exportAs={xl("Bao-cao-loi-nhuan", "Báo cáo lợi nhuận", from, to)}
           head={<><th>Thu</th><th>Chi</th><th>Lợi nhuận</th><th>Cọc (riêng)</th></>}
           cells={(a, d) => {
             const top = d.id === "toa", onlyCoc = !a.thu && !a.chi && !a.thue && a.coc;
@@ -387,9 +397,22 @@ function CostTab() {
     if (error) toast(friendlyError(error)); else { toast("Đã xoá."); load(); }
   }
   const total = exps.reduce((s, x) => s + n0(x.amount), 0);
+  const srcLabel = (x: Exp) => (x.pay_source === "cong_ty" ? "Công ty trả" : x.pay_source === "chua_chi" ? "Chưa chi tiền" : x.settle_status ? SETTLE_LABEL[x.settle_status] : "");
+  async function exportCost() {
+    const mm = `${month.slice(5, 7)}/${month.slice(0, 4)}`;
+    const rows: XRow[] = [{ cells: ["TIỀN THUÊ NHÀ MỖI THÁNG"], bold: true }];
+    buildings.forEach((b) => rents.filter((r) => r.building_id === b.id).forEach((r) =>
+      rows.push({ cells: [b.code, `Từ ${r.effective_from.slice(5, 7)}/${r.effective_from.slice(0, 4)}`, "Tiền thuê nhà", r.note ?? "", "", { money: n0(r.monthly_rent) }] })));
+    rows.push({ cells: [] }, { cells: [`CHI PHÍ THÁNG ${mm}`], bold: true });
+    [...exps].sort((a, b) => bname(a.building_id).localeCompare(bname(b.building_id)) || a.spent_on.localeCompare(b.spent_on)).forEach((x) =>
+      rows.push({ cells: [bname(x.building_id), dmy(x.spent_on), x.category, x.note ?? "", srcLabel(x), { money: n0(x.amount) }] }));
+    await exportReport(`Chi-phi-thue-nha_${month.slice(0, 7)}.xlsx`, { sheet: "Chi phí & thuê nhà", title: "CHI PHÍ & TIỀN THUÊ NHÀ", sub: `Tháng ${mm}`,
+      head: ["Toà", "Ngày / áp dụng", "Khoản", "Nội dung", "Hình thức", "Số tiền"], rows, total: { cells: ["Cộng chi phí tháng", "", "", "", "", { money: total }] }, firstWidth: 14 });
+  }
 
   return (
     <>
+      <XlsxBtn onClick={exportCost} />
       <section className="card stack" style={{ padding: 14 }}>
         <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}>
           <b>Tiền thuê nhà mỗi tháng</b>

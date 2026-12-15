@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { naturalCompare } from "../lib/money";
+import { exportReport, parseShown, type XRow } from "../lib/xlsx";
 
 /** Một cấp của bảng pivot: gom dòng theo key, hiện label. */
 export type Dim<F> = { id: string; title: string; key: (f: F) => string; label: (f: F) => string;
@@ -9,7 +10,7 @@ type Node<A> = { path: string; key: string; label: string; rank: number; agg: A;
 
 /** Bảng pivot bấm mở xuống từng cấp (như Pivot Table của Excel).
  *  facts: số liệu ở mức chi tiết nhất; dims: các cấp từ ngoài vào trong; zero/add: cách cộng dồn. */
-export default function Pivot<F, A>({ facts, dims, zero, add, head, cells, order, total, totalLabel = "Cộng" }: {
+export default function Pivot<F, A>({ facts, dims, zero, add, head, cells, order, total, totalLabel = "Cộng", exportAs }: {
   facts: F[];
   dims: Dim<F>[];
   zero: () => A;
@@ -19,6 +20,7 @@ export default function Pivot<F, A>({ facts, dims, zero, add, head, cells, order
   order?: (a: A) => number;                         // sắp cấp ngoài cùng theo số (lớn trước); không có thì theo tên
   total?: A;                                        // dòng Cộng (tính riêng, tránh cộng trùng)
   totalLabel?: string;
+  exportAs?: { file: string; sheet: string; title: string; sub?: string };   // có thì hiện nút Xuất Excel (xuất đủ mọi cấp)
 }) {
   const roots = useMemo(() => {
     const build = (list: F[], level: number, parent: string): Node<A>[] => {
@@ -50,19 +52,39 @@ export default function Pivot<F, A>({ facts, dims, zero, add, head, cells, order
     walk(roots);
     return out;
   };
+  const [busy, setBusy] = useState(false);
+  async function doExport() {
+    if (!exportAs) return;
+    setBusy(true);
+    try {
+      // Dựng các ô giống trên màn hình rồi đọc lại chữ → số
+      const { renderToStaticMarkup } = await import("react-dom/server");
+      const doc = (html: string) => new DOMParser().parseFromString(`<table>${html}</table>`, "text/html");
+      const cellsOf = (a: A, d: Dim<F>) => Array.from(doc(`<tbody><tr>${renderToStaticMarkup(<>{cells(a, d)}</>)}</tr></tbody>`).querySelectorAll("td")).map((td) => parseShown(td.textContent ?? ""));
+      const headCells = Array.from(doc(`<thead><tr>${renderToStaticMarkup(<>{head}</>)}</tr></thead>`).querySelectorAll("th")).map((th) => (th.textContent ?? "").trim());
+      const out: XRow[] = [];
+      const walkAll = (ns: Node<A>[]) => ns.forEach((n) => { out.push({ cells: [n.label, ...cellsOf(n.agg, dims[n.level])], bold: n.level === 0, indent: n.level * 2 }); walkAll(n.children); });
+      walkAll(roots);
+      await exportReport(exportAs.file, { sheet: exportAs.sheet, title: exportAs.title, sub: exportAs.sub, head: [dims.map((d) => d.title).join(" › "), ...headCells], rows: out,
+        total: total ? { cells: [totalLabel, ...cellsOf(total, dims[0])] } : undefined });
+    } finally { setBusy(false); }
+  }
   const rows: Node<A>[] = [];
   const walk = (ns: Node<A>[]) => ns.forEach((n) => { rows.push(n); if (open.has(n.path)) walk(n.children); });
   walk(roots);
 
   return (
     <>
-      {dims.length > 1 ? (
+      {dims.length > 1 || exportAs ? (
         <div className="pv-tools">
-          <span className="muted small">Mở xuống:</span>
-          {dims.slice(1).map((d, i) => (
-            <button key={d.id} type="button" className="btn ghost sm" onClick={() => setOpen(new Set(allPaths(i + 1)))}>{d.title}</button>
-          ))}
-          <button type="button" className="btn ghost sm" onClick={() => setOpen(new Set())} disabled={!open.size}>Thu gọn</button>
+          {dims.length > 1 ? <>
+            <span className="muted small">Mở xuống:</span>
+            {dims.slice(1).map((d, i) => (
+              <button key={d.id} type="button" className="btn ghost sm" onClick={() => setOpen(new Set(allPaths(i + 1)))}>{d.title}</button>
+            ))}
+            <button type="button" className="btn ghost sm" onClick={() => setOpen(new Set())} disabled={!open.size}>Thu gọn</button>
+          </> : null}
+          {exportAs ? <button type="button" className="btn secondary sm pv-xlsx" onClick={() => void doExport()} disabled={busy}>{busy ? "Đang xuất…" : "Xuất Excel"}</button> : null}
         </div>
       ) : null}
       <div className="rpt-wrap"><table className="rpt pv">

@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { exportDomTable } from "../lib/xlsx";
+import XlsxBtn from "./XlsxBtn";
 import { supabase } from "../lib/supabase";
 import { paidViaLabel, vnd } from "../lib/money";
 import { Empty } from "./ui";
@@ -20,6 +22,7 @@ const dt = (s: string) => new Date(s).toLocaleString("vi-VN", { timeZone: "Asia/
 export default function ReconcileTab({ from, to }: { from: string; to: string }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const tbl = useRef<HTMLTableElement>(null);
   useEffect(() => {
     setRows(null); setErr(null);
     Promise.all([
@@ -48,7 +51,8 @@ export default function ReconcileTab({ from, to }: { from: string; to: string })
       {rows.length ? <p className="small" style={{ margin: 0 }}>Tiền mặt: <b className="num">{vnd(rows.filter((r) => r.paid_via === "tien_mat").reduce((s, r) => s + Number(r.amount), 0))}</b> · Chuyển khoản xác nhận tay: <b className="num">{vnd(rows.filter((r) => r.paid_via === "ck_tay").reduce((s, r) => s + Number(r.amount), 0))}</b></p> : null}
       {!rows.length ? <Empty title="Không có khoản tự xác nhận trong khoảng ngày này" /> : (
         <div className="biz-scroll">
-          <table className="biz-table">
+          <XlsxBtn onClick={() => tbl.current ? exportDomTable(tbl.current, `Doi-soat_${from}_${to}.xlsx`, { sheet: "Đối soát", title: "ĐỐI SOÁT KHOẢN THU TỰ XÁC NHẬN", sub: `Từ ${from.split("-").reverse().join("/")} đến ${to.split("-").reverse().join("/")}` }) : undefined} />
+          <table className="biz-table" ref={tbl}>
             <thead><tr><th scope="col">Lúc xác nhận</th><th scope="col">Toà · phòng</th><th scope="col">Loại</th><th scope="col">Hình thức</th><th scope="col">Mã</th><th scope="col">Người xác nhận</th><th scope="col">Số tiền</th></tr></thead>
             <tbody>
               {rows.map((r) => (

@@ -24,3 +24,4 @@
 .rpt.pv .pv-l3 td, .rpt.pv .pv-l3 td:first-child { color: var(--muted); }
 .rpt-pc { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; }
 .rpt-pc .rpt-bar { min-width: 50px; width: 60px; }
+.pv-xlsx { margin-left: auto; }
