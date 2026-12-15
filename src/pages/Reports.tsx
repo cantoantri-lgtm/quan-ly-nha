@@ -298,11 +298,13 @@ type PA = { thu: number; chi: number; thue: number; coc: number };
 const paZero = (): PA => ({ thu: 0, chi: 0, thue: 0, coc: 0 });
 const paAdd = (a: PA, f: PL) => { const v = n0(f.amount); if (f.nhom === "thu") a.thu += v; else if (f.nhom === "chi") a.chi += v; else if (f.nhom === "thue_nha") a.thue += v; else a.coc += v; };
 const paLn = (a: PA) => a.thu - a.chi - a.thue;
-const NHOM: Record<PL["nhom"], [number, string]> = { thu: [1, "Thu"], chi: [2, "Chi phí"], thue_nha: [3, "Tiền thuê nhà"], coc: [4, "Tiền cọc (ngoài lợi nhuận)"] };
+// Danh mục: thu và chi cùng tên nằm chung một dòng; tiền thuê nhà là chi của dòng Tiền phòng
+const CAT_ORDER = ["Tiền phòng", "Thuê đêm", "Điện", "Nước", "Dịch vụ", "Xe", "Wifi", "Rác", "Giảm trừ"];
+const pCat = (f: PL) => (f.nhom === "thue_nha" ? "Tiền phòng" : f.nhom === "coc" ? "Tiền cọc (ngoài lợi nhuận)" : f.category);
+const pRank = (f: PL) => { const c = pCat(f), i = CAT_ORDER.indexOf(c); return f.nhom === "coc" ? 1e9 : c === "Khác" ? 1e8 : i >= 0 ? i : 100; };
 const D_P_TOA: Dim<PL> = { id: "toa", title: "Toà", key: (f) => f.building_id, label: (f) => f.building_name };
-const D_P_NHOM: Dim<PL> = { id: "nhom", title: "Thu / chi", key: (f) => f.nhom, label: (f) => NHOM[f.nhom][1], rank: (f) => NHOM[f.nhom][0] };
-const D_P_KHOAN: Dim<PL> = { id: "khoan", title: "Khoản", key: (f) => f.category, label: (f) => f.category, rank: (f) => -Math.abs(n0(f.amount)) };
-const P_DIMS = [D_P_TOA, D_P_NHOM, D_P_KHOAN];
+const D_P_CAT: Dim<PL> = { id: "danh_muc", title: "Danh mục", key: pCat, label: pCat, rank: pRank };
+const P_DIMS = [D_P_TOA, D_P_CAT];
 
 function ProfitTab({ from, to }: { from: string; to: string }) {
   const { rows, err } = useRpc<PL>("report_profit_lines", { p_from: from, p_to: to });
@@ -316,26 +318,31 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
     return [...rows.map((r) => ({ ...r, amount: n0(r.amount) })), ...empty];
   }, [rows, buildings]);
   const t = useMemo(() => { const s = paZero(); facts.forEach((f) => paAdd(s, f)); return s; }, [facts]);
-  const sparse = (v: number) => <td>{v ? <Money v={v} /> : ""}</td>;
   return (
     <>
       <div className="rpt-kpis">
         <div className="rpt-kpi"><b className={paLn(t) < 0 ? "neg" : ""}>{vnd(paLn(t))}</b><span>Lợi nhuận (đã trừ chi và tiền thuê nhà)</span></div>
         <div className="rpt-kpi"><b>{vnd(t.thu)}</b><span>Tổng thu (không gồm tiền cọc)</span></div>
-        <div className="rpt-kpi"><b>{vnd(t.chi + t.thue)}</b><span>Tổng chi ({vnd(t.thue)} tiền thuê nhà)</span></div>
+        <div className="rpt-kpi"><b>{vnd(t.chi + t.thue)}</b><span>Tổng chi (gồm {vnd(t.thue)} tiền thuê nhà)</span></div>
         <div className="rpt-kpi"><b>{vnd(t.coc)}</b><span>Tiền cọc thu − hoàn (không tính lợi nhuận)</span></div>
       </div>
       <Status rows={rows} err={err} />
       {rows && facts.length ? (
         <Pivot facts={facts} dims={P_DIMS} zero={paZero} add={paAdd} order={paLn} total={t}
-          head={<><th>Thu</th><th>Chi phí</th><th>Thuê nhà</th><th>Lợi nhuận</th><th>Cọc (riêng)</th></>}
-          cells={(a, d) => d.id === "toa"
-            ? <><td><Money v={a.thu} /></td><td><Money v={a.chi} /></td><td><Money v={a.thue} /></td><td><b><Money v={paLn(a)} neg /></b></td><td><Money v={a.coc} /></td></>
-            : <>{sparse(a.thu)}{sparse(a.chi)}{sparse(a.thue)}<td /><td>{a.coc ? <Money v={a.coc} /> : ""}</td></>} />
+          head={<><th>Thu</th><th>Chi</th><th>Lợi nhuận</th><th>Cọc (riêng)</th></>}
+          cells={(a, d) => {
+            const top = d.id === "toa", onlyCoc = !a.thu && !a.chi && !a.thue && a.coc;
+            return <>
+              {top || a.thu ? <td><Money v={a.thu} /></td> : <td />}
+              {top || a.chi + a.thue ? <td><Money v={a.chi + a.thue} /></td> : <td />}
+              {onlyCoc ? <td /> : <td>{top ? <b><Money v={paLn(a)} neg /></b> : <Money v={paLn(a)} neg />}</td>}
+              {top || a.coc ? <td><Money v={a.coc} /></td> : <td />}
+            </>;
+          }} />
       ) : null}
       <p className="muted small" style={{ margin: 0 }}>
-        Bấm vào toà có dấu ▸ để mở Thu, Chi phí, Tiền thuê nhà, rồi bấm tiếp để xem từng khoản (tiền phòng, điện, nước…). Số liệu lấy từ sổ thu chi toà.
-        {" "}Lợi nhuận = Thu − Chi phí − Tiền thuê nhà. Thu không gồm tiền cọc; tiền cọc thu vào và hoàn cọc hiện riêng ở cột Cọc.
+        Bấm vào toà có dấu ▸ để xem từng danh mục: thu, chi và lợi nhuận của tiền phòng, điện, nước… Số liệu lấy từ sổ thu chi toà.
+        {" "}Tiền thuê nhà là khoản chi của dòng Tiền phòng. Lợi nhuận = Thu − Chi. Thu không gồm tiền cọc; tiền cọc thu vào và hoàn cọc hiện riêng ở cột Cọc.
         {" "}Chi phí gồm cả khoản “Chưa chi tiền, tạm ghi nhận chi phí” và đề nghị thanh toán, tạm ứng đã duyệt.
         {" "}Tiền thuê nhà theo hợp đồng chia theo số ngày của kỳ trong từng tháng (xem nửa tháng thì tính nửa tháng). Toà chưa nhập tiền thuê được tính 0, hãy nhập ở mục “Chi phí &amp; thuê nhà”.</p>
     </>
