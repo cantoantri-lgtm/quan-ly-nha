@@ -30,6 +30,16 @@ type View = "sap_den" | "dang_o" | "huy" | "tat_ca" | "ket_noi";
 
 const API = "https://nbxnupvceeyqqwrabjfc.supabase.co/functions/v1/ota-email";
 const ST: Record<Booking["status"], string> = { moi: "Mới", sua: "Đã đổi", huy: "Đã huỷ" };
+/** Gom tên nền tảng về một nhãn và một màu cố định (lớp .ota-p-* trong styles.css). */
+const PLAT: [RegExp, string, string][] = [
+  [/booking/i, "Booking.com", "booking"], [/c?trip/i, "Trip.com", "trip"], [/agoda/i, "Agoda", "agoda"],
+  [/expedia/i, "Expedia", "expedia"], [/airbnb/i, "Airbnb", "airbnb"], [/traveloka/i, "Traveloka", "traveloka"],
+];
+function plat(ota: string | null): { name: string; cls: string } {
+  const f = PLAT.find(([re]) => re.test(ota ?? ""));
+  return f ? { name: f[1], cls: f[2] } : { name: ota || "Nền tảng khác", cls: "other" };
+}
+const money = (b: Booking, v: number | null) => (b.currency === "VND" ? vnd(v) : `${v ?? "?"} ${b.currency}`);
 const dt = (ts: string) => new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(ts));
 
 export default function OtaBookings() {
@@ -75,6 +85,19 @@ export default function OtaBookings() {
     // sắp đến: chưa nhận phòng và chưa qua ngày trả phòng (khách đến trễ vẫn hiện)
     return all.filter((x) => { const st = stays.get(x.id); return x.status !== "huy" && !(st && ["dang_o", "da_tra", "huy"].includes(st.status)) && (!x.checkout || x.checkout > today); });
   }, [rows, view, today, stays]);
+  // Gom theo toà → nền tảng (giữ thứ tự ngày trong từng nhóm)
+  const groups = useMemo(() => {
+    const byB = new Map<string, Booking[]>();
+    for (const b of list) { const k = b.building_id ?? "none"; byB.set(k, [...(byB.get(k) ?? []), b]); }
+    const sum = (xs: Booking[]) => xs.reduce((s, x) => s + (x.status === "huy" ? 0 : x.total ?? 0), 0);
+    return [...byB.entries()].map(([key, items]) => {
+      const bl = buildings.find((x) => x.id === key);
+      const byP = new Map<string, { name: string; cls: string; items: Booking[] }>();
+      for (const b of items) { const pl = plat(b.ota); const g = byP.get(pl.cls) ?? { ...pl, items: [] }; g.items.push(b); byP.set(pl.cls, g); }
+      const plats = [...byP.values()].sort((a, b) => b.items.length - a.items.length).map((g) => ({ ...g, total: sum(g.items) }));
+      return { key, title: bl ? `${bl.code} · ${bl.name}` : "Chưa chọn toà", code: bl?.code ?? "~", count: items.length, total: sum(items), plats };
+    }).sort((a, b) => naturalCompare(a.code, b.code));
+  }, [list, buildings]);
   const cur = open ? [...stays.values()].find((x) => x.id === open) : undefined;
   const curRooms = useMemo(() => (cur ? rooms.filter((r) => r.building_id === cur.building_id && r.rent_mode === "dem") : []), [cur, rooms]);
 
@@ -93,8 +116,26 @@ export default function OtaBookings() {
         ) : (
           <>
             <p className="small muted" style={{ margin: 0 }}>{list.length} đặt phòng · {list.reduce((s, x) => s + (x.nights ?? 0), 0)} đêm · tổng {vnd(list.reduce((s, x) => s + (x.status === "huy" ? 0 : x.total ?? 0), 0))}</p>
-            {list.map((b) => <Card key={b.id} b={b} stay={stays.get(b.id)} admin={admin} buildings={buildings} rooms={rooms} onSaved={load}
-              onOpen={(id) => setOpen(id)} onStarted={(id) => { setView("dang_o"); setOpen(id); }} />)}
+            {groups.map((g) => (
+              <details key={g.key} className="ota-grp" open={groups.length === 1}>
+                <summary>
+                  <span className="ota-grp-t">{g.title}</span>
+                  <span className="ota-grp-s">{g.count} đặt phòng · {vnd(g.total)}</span>
+                  <span className="ota-grp-p">{g.plats.map((pl) => <span key={pl.cls} className={`ota-plat ota-p-${pl.cls}`}>{pl.name} {pl.items.length}</span>)}</span>
+                </summary>
+                <div className="stack" style={{ gap: 10, marginTop: 10 }}>
+                  {g.plats.map((pl) => (
+                    <details key={pl.cls} className={`ota-sub ota-pb-${pl.cls}`} open>
+                      <summary><span className={`ota-plat ota-p-${pl.cls}`}>{pl.name}</span><span className="small muted">{pl.items.length} đặt phòng · {vnd(pl.total)}</span></summary>
+                      <div className="stack" style={{ gap: 10, marginTop: 8 }}>
+                        {pl.items.map((b) => <Card key={b.id} b={b} stay={stays.get(b.id)} admin={admin} buildings={buildings} rooms={rooms} onSaved={load}
+                          onOpen={(id) => setOpen(id)} onStarted={(id) => { setView("dang_o"); setOpen(id); }} />)}
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              </details>
+            ))}
           </>
         )}
       </main>
@@ -164,33 +205,41 @@ function Card({ b, stay, admin, buildings, rooms, onSaved, onOpen, onStarted }: 
   }
 
   return (
-    <div className="card stack" style={{ padding: 14, gap: 8, opacity: b.status === "huy" ? 0.75 : 1 }}>
-      <div className="row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "nowrap" }}>
-        <b style={{ overflowWrap: "anywhere" }}>{b.guest_name ?? "Khách"}</b>
+    <div className="card stack ota-card" style={{ padding: 14, gap: 10, opacity: b.status === "huy" ? 0.75 : 1 }}>
+      <div className="row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "nowrap", alignItems: "flex-start" }}>
+        <div className="ota-guest">{b.guest_name ?? "Khách"}</div>
         <span className="row" style={{ gap: 4, flexWrap: "nowrap" }}>
           {stay?.status === "dang_o" ? <span className={`tag ${pending ? "st-late" : "st-ok"}`}>{pending ? "Đang nhận phòng" : "Đang ở"}</span> : stay?.status === "da_tra" ? <span className="tag">Đã trả phòng</span> : null}
           <span className={`tag ${b.status === "huy" ? "st-late" : b.status === "moi" ? "st-ok" : ""}`}>{ST[b.status]}</span>
         </span>
       </div>
-      <div className="small">
-        <b>{b.checkin ? `${dow(b.checkin)} ${ddmm(b.checkin)}` : "?"} → {b.checkout ? `${dow(b.checkout)} ${ddmm(b.checkout)}` : "?"}</b>
-        {b.nights != null ? ` · ${b.nights} đêm` : ""}{b.guests != null ? ` · ${b.guests} khách` : ""}{b.rooms && b.rooms > 1 ? ` · ${b.rooms} phòng` : ""}
+      <div className="ota-facts">
+        <div className="ota-fact">
+          <span className="ota-k">Ngày ở</span>
+          <span className="ota-v">{b.checkin ? `${dow(b.checkin)} ${ddmm(b.checkin)}` : "?"} → {b.checkout ? `${dow(b.checkout)} ${ddmm(b.checkout)}` : "?"}</span>
+          <span className="ota-s">{b.nights != null ? `${b.nights} đêm` : ""}{b.guests != null ? ` · ${b.guests} khách` : ""}{b.rooms && b.rooms > 1 ? ` · ${b.rooms} phòng` : ""}</span>
+        </div>
+        <div className="ota-fact">
+          <span className="ota-k">Phòng</span>
+          <span className={`ota-v${room ? "" : " ota-warn"}`}>{room ? `Phòng ${room.code}` : "Chưa xếp phòng"}{bld ? ` · ${bld.code}` : ""}</span>
+          <span className="ota-s">{types || "Chưa rõ loại phòng"}</span>
+        </div>
+        <div className="ota-fact">
+          <span className="ota-k">Tiền phòng</span>
+          <span className="ota-v">{money(b, b.total)}</span>
+          <span className="ota-s">{b.commission ? `hoa hồng ${vnd(b.commission)}${b.total != null ? ` · còn ${vnd(b.total - b.commission)}` : ""}` : "\u00a0"}</span>
+        </div>
+        <div className="ota-fact">
+          <span className="ota-k">Thanh toán</span>
+          <span className={`ota-pay ota-pay-${b.pay_hint ?? "chua_ro"}`}>{b.pay_hint === "nen_tang" ? "Đã trả trên nền tảng" : b.pay_hint === "tai_quay" ? "Thu tại quầy" : "Chưa rõ"}</span>
+          {b.pay_hint_text ? <span className="ota-s">{b.pay_hint_text}</span> : null}
+        </div>
       </div>
-      <div className="small">{types || "Chưa rõ loại phòng"}{bld ? ` · ${bld.code}` : ""}{room ? ` · phòng ${room.code}` : ""}</div>
-      <div className="small">
-        Tổng <b>{b.currency === "VND" ? vnd(b.total) : `${b.total ?? "?"} ${b.currency}`}</b>
-        {b.commission ? ` · hoa hồng ${vnd(b.commission)}` : ""}
-        {b.total != null && b.commission != null ? ` · còn ${vnd(b.total - b.commission)}` : ""}
-      </div>
+      {b.guest_msgs?.length ? <GuestMsgs msgs={b.guest_msgs} /> : null}
       <p className="small muted" style={{ margin: 0 }}>
-        {b.ota ?? "OTA"} · mã {b.code}{b.status_text ? ` · ${b.status_text}` : ""}
+        Mã {b.code}{b.status_text ? ` · ${b.status_text}` : ""}
         {b.status === "huy" && b.cancelled_at ? ` · huỷ lúc ${dt(b.cancelled_at)}` : b.booked_at ? ` · đặt lúc ${dt(b.booked_at)}` : ""}
       </p>
-      {b.pay_hint_text ? (
-        <p className="small" style={{ margin: 0 }}>Thanh toán (theo email): <b>{b.pay_hint === "nen_tang" ? "đã trả trên nền tảng" : b.pay_hint === "tai_quay" ? "trả lúc nhận phòng" : "chưa rõ"}</b>
-          <span className="muted"> · {b.pay_hint_text}</span></p>
-      ) : null}
-      {b.guest_msgs?.length ? <GuestMsgs msgs={b.guest_msgs} /> : null}
       {b.staff_cancelled_at && b.staff_cancel_reason ? <p className="small" style={{ margin: 0 }}>Lý do huỷ trên app: {b.staff_cancel_reason}</p> : null}
       {b.staff_note && !admin ? <p className="small" style={{ margin: 0 }}>Ghi chú: {b.staff_note}</p> : null}
 
@@ -263,10 +312,10 @@ function GuestMsgs({ msgs }: { msgs: NonNullable<Booking["guest_msgs"]> }) {
   const last = msgs[msgs.length - 1];
   const fresh = Date.now() - new Date(last.at).getTime() < 24 * 3600_000;
   return (
-    <div className="card stack" style={{ padding: 10, gap: 4, background: "var(--surface-2)" }}>
-      <div className="small"><b>Tin nhắn khách</b>{fresh ? <span className="tag st-late" style={{ marginLeft: 6 }}>Mới</span> : null}
-        <span className="muted"> · {last.ch} · {dt(last.at)}</span></div>
-      <p className="small desc" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{last.text}</p>
+    <div className={`ota-chat${fresh ? " is-new" : ""}`}>
+      <div className="ota-chat-h"><b>Tin nhắn khách</b>{fresh ? <span className="tag st-late">Mới</span> : null}
+        <span className="muted small">{last.ch} · {dt(last.at)}</span></div>
+      <p className="ota-bubble">{last.text}</p>
       {msgs.length > 1 ? (
         <details>
           <summary className="small">Xem {msgs.length - 1} tin trước</summary>
