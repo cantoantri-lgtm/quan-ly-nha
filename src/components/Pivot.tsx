@@ -2,9 +2,10 @@ import { useMemo, useState, type ReactNode } from "react";
 import { naturalCompare } from "../lib/money";
 
 /** Một cấp của bảng pivot: gom dòng theo key, hiện label. */
-export type Dim<F> = { id: string; title: string; key: (f: F) => string; label: (f: F) => string };
+export type Dim<F> = { id: string; title: string; key: (f: F) => string; label: (f: F) => string;
+  rank?: (f: F) => number };   // thứ tự cố định trong cấp (nhỏ trước), đặt trước khi so tên
 
-type Node<A> = { path: string; key: string; label: string; agg: A; level: number; children: Node<A>[] };
+type Node<A> = { path: string; key: string; label: string; rank: number; agg: A; level: number; children: Node<A>[] };
 
 /** Bảng pivot bấm mở xuống từng cấp (như Pivot Table của Excel).
  *  facts: số liệu ở mức chi tiết nhất; dims: các cấp từ ngoài vào trong; zero/add: cách cộng dồn. */
@@ -22,20 +23,20 @@ export default function Pivot<F, A>({ facts, dims, zero, add, head, cells, order
   const roots = useMemo(() => {
     const build = (list: F[], level: number, parent: string): Node<A>[] => {
       const d = dims[level];
-      const m = new Map<string, { label: string; items: F[] }>();
+      const m = new Map<string, { label: string; rank: number; items: F[] }>();
       for (const f of list) {
         const k = d.key(f);
-        const g = m.get(k) ?? { label: d.label(f), items: [] };
+        const g = m.get(k) ?? { label: d.label(f), rank: d.rank ? d.rank(f) : 0, items: [] };
         g.items.push(f); m.set(k, g);
       }
       const nodes = [...m.entries()].map(([key, g]) => {
         const agg = zero();
         g.items.forEach((f) => add(agg, f));
         const path = `${parent}/${d.id}:${key}`;
-        return { path, key, label: g.label, agg, level, children: level + 1 < dims.length ? build(g.items, level + 1, path) : [] };
+        return { path, key, label: g.label, rank: g.rank, agg, level, children: level + 1 < dims.length ? build(g.items, level + 1, path) : [] };
       });
       const last = (n: Node<A>) => (/^(none|khong_toa)$/.test(n.key) ? 1 : 0);   // "Chưa gán…", "Không gắn toà" xuống cuối
-      nodes.sort((a, b) => last(a) - last(b) || (level === 0 && order ? order(b.agg) - order(a.agg) : 0) || naturalCompare(a.label, b.label));
+      nodes.sort((a, b) => last(a) - last(b) || a.rank - b.rank || (level === 0 && order ? order(b.agg) - order(a.agg) : 0) || naturalCompare(a.label, b.label));
       return nodes;
     };
     return build(facts, 0, "");

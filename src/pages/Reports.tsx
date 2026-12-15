@@ -30,7 +30,6 @@ const dmy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`
 const monthStart = (iso: string) => iso.slice(0, 7) + "-01";
 
 type FB = { grp_key: string; grp_name: string; total: number; cho_cong_ty: number; cho_khach: number; da_dong: number; chua_tra_loi: number; avg_reply_hours: number | null };
-type PR = { building_id: string; building_name: string; thu: number; chi: number; thue_nha: number; loi_nhuan: number; tien_coc: number };
 
 export default function Reports() {
   const { isManager, isAccountant, can } = useSession();
@@ -294,30 +293,51 @@ function FbTab({ from, to, group }: { from: string; to: string; group: Group }) 
   );
 }
 
+type PL = { building_id: string; building_name: string; nhom: "thu" | "chi" | "thue_nha" | "coc"; category: string; amount: number; so_dong: number };
+type PA = { thu: number; chi: number; thue: number; coc: number };
+const paZero = (): PA => ({ thu: 0, chi: 0, thue: 0, coc: 0 });
+const paAdd = (a: PA, f: PL) => { const v = n0(f.amount); if (f.nhom === "thu") a.thu += v; else if (f.nhom === "chi") a.chi += v; else if (f.nhom === "thue_nha") a.thue += v; else a.coc += v; };
+const paLn = (a: PA) => a.thu - a.chi - a.thue;
+const NHOM: Record<PL["nhom"], [number, string]> = { thu: [1, "Thu"], chi: [2, "Chi phí"], thue_nha: [3, "Tiền thuê nhà"], coc: [4, "Tiền cọc (ngoài lợi nhuận)"] };
+const D_P_TOA: Dim<PL> = { id: "toa", title: "Toà", key: (f) => f.building_id, label: (f) => f.building_name };
+const D_P_NHOM: Dim<PL> = { id: "nhom", title: "Thu / chi", key: (f) => f.nhom, label: (f) => NHOM[f.nhom][1], rank: (f) => NHOM[f.nhom][0] };
+const D_P_KHOAN: Dim<PL> = { id: "khoan", title: "Khoản", key: (f) => f.category, label: (f) => f.category, rank: (f) => -Math.abs(n0(f.amount)) };
+const P_DIMS = [D_P_TOA, D_P_NHOM, D_P_KHOAN];
+
 function ProfitTab({ from, to }: { from: string; to: string }) {
-  const { rows, err } = useRpc<PR>("report_profit", { p_from: from, p_to: to });
-  const t = useMemo(() => {
-    const s = { thu: 0, chi: 0, thue: 0, ln: 0, coc: 0 };
-    (rows ?? []).forEach((r) => { s.thu += n0(r.thu); s.chi += n0(r.chi); s.thue += n0(r.thue_nha); s.ln += n0(r.loi_nhuan); s.coc += n0(r.tien_coc); });
-    return s;
-  }, [rows]);
+  const { rows, err } = useRpc<PL>("report_profit_lines", { p_from: from, p_to: to });
+  const { buildings } = useSession();
+  // Toà chưa có số liệu vẫn hiện một dòng 0 đ
+  const facts = useMemo(() => {
+    if (!rows) return [];
+    const have = new Set(rows.map((r) => r.building_id));
+    const empty = buildings.filter((b: { id: string }) => !have.has(b.id))
+      .map((b: { id: string; code: string; name: string }) => ({ building_id: b.id, building_name: `${b.code} · ${b.name}`, nhom: "thu" as const, category: "Chưa có số liệu", amount: 0, so_dong: 0 }));
+    return [...rows.map((r) => ({ ...r, amount: n0(r.amount) })), ...empty];
+  }, [rows, buildings]);
+  const t = useMemo(() => { const s = paZero(); facts.forEach((f) => paAdd(s, f)); return s; }, [facts]);
+  const sparse = (v: number) => <td>{v ? <Money v={v} /> : ""}</td>;
   return (
     <>
       <div className="rpt-kpis">
-        <div className="rpt-kpi"><b className={t.ln < 0 ? "neg" : ""}>{vnd(t.ln)}</b><span>Lợi nhuận (đã trừ chi và tiền thuê nhà)</span></div>
-        <div className="rpt-kpi"><b>{vnd(t.coc)}</b><span>Tiền cọc đã thu (không tính lợi nhuận)</span></div>
+        <div className="rpt-kpi"><b className={paLn(t) < 0 ? "neg" : ""}>{vnd(paLn(t))}</b><span>Lợi nhuận (đã trừ chi và tiền thuê nhà)</span></div>
+        <div className="rpt-kpi"><b>{vnd(t.thu)}</b><span>Tổng thu (không gồm tiền cọc)</span></div>
+        <div className="rpt-kpi"><b>{vnd(t.chi + t.thue)}</b><span>Tổng chi ({vnd(t.thue)} tiền thuê nhà)</span></div>
+        <div className="rpt-kpi"><b>{vnd(t.coc)}</b><span>Tiền cọc thu − hoàn (không tính lợi nhuận)</span></div>
       </div>
       <Status rows={rows} err={err} />
-      {rows && rows.length ? (
-        <div className="rpt-wrap"><table className="rpt">
-          <thead><tr><th>Toà nhà</th><th>Thu</th><th>Chi</th><th>Thuê nhà</th><th>Lợi nhuận</th></tr></thead>
-          <tbody>{rows.map((r) => (
-            <tr key={r.building_id}><td>{r.building_name}</td><td><Money v={n0(r.thu)} /></td><td><Money v={n0(r.chi)} /></td><td><Money v={n0(r.thue_nha)} /></td><td><b><Money v={n0(r.loi_nhuan)} neg /></b></td></tr>
-          ))}</tbody>
-          <tfoot><tr><td>Cộng</td><td><Money v={t.thu} /></td><td><Money v={t.chi} /></td><td><Money v={t.thue} /></td><td><Money v={t.ln} neg /></td></tr></tfoot>
-        </table></div>
+      {rows && facts.length ? (
+        <Pivot facts={facts} dims={P_DIMS} zero={paZero} add={paAdd} order={paLn} total={t}
+          head={<><th>Thu</th><th>Chi phí</th><th>Thuê nhà</th><th>Lợi nhuận</th><th>Cọc (riêng)</th></>}
+          cells={(a, d) => d.id === "toa"
+            ? <><td><Money v={a.thu} /></td><td><Money v={a.chi} /></td><td><Money v={a.thue} /></td><td><b><Money v={paLn(a)} neg /></b></td><td><Money v={a.coc} /></td></>
+            : <>{sparse(a.thu)}{sparse(a.chi)}{sparse(a.thue)}<td /><td>{a.coc ? <Money v={a.coc} /> : ""}</td></>} />
       ) : null}
-      <p className="muted small" style={{ margin: 0 }}>Lợi nhuận = Thu (tiền phòng, phiếu thu, thuê đêm; không gồm tiền cọc) - Chi - Tiền thuê nhà. Tiền thuê nhà chia theo số ngày của kỳ trong từng tháng. Toà chưa nhập tiền thuê nhà được tính 0, hãy nhập ở mục “Chi phí & thuê nhà”.</p>
+      <p className="muted small" style={{ margin: 0 }}>
+        Bấm vào toà có dấu ▸ để mở Thu, Chi phí, Tiền thuê nhà, rồi bấm tiếp để xem từng khoản (tiền phòng, điện, nước…). Số liệu lấy từ sổ thu chi toà.
+        {" "}Lợi nhuận = Thu − Chi phí − Tiền thuê nhà. Thu không gồm tiền cọc; tiền cọc thu vào và hoàn cọc hiện riêng ở cột Cọc.
+        {" "}Chi phí gồm cả khoản “Chưa chi tiền, tạm ghi nhận chi phí” và đề nghị thanh toán, tạm ứng đã duyệt.
+        {" "}Tiền thuê nhà theo hợp đồng chia theo số ngày của kỳ trong từng tháng (xem nửa tháng thì tính nửa tháng). Toà chưa nhập tiền thuê được tính 0, hãy nhập ở mục “Chi phí &amp; thuê nhà”.</p>
     </>
   );
 }
