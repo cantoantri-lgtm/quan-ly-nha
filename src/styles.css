@@ -418,3 +418,9 @@ textarea.input { min-height: 84px; resize: vertical; line-height: 1.45; }
 .ota-chat.is-new { box-shadow: 0 0 0 3px var(--s-doing-bg); }
 .ota-chat-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; color: var(--s-doing); }
 .ota-bubble { margin: 0; background: var(--surface); color: var(--ink); border-radius: 4px 14px 14px 14px; padding: 8px 12px; font-size: 15px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ota-sub > summary.ota-sum { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 6px 0; }
+.ota-sum::after { content: "▸"; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.ota-sub[open] > .ota-sum::after { content: "▾"; }
+.ota-sum-b { display: grid; gap: 2px; font-size: 14px; color: var(--ink); min-width: 0; }
+.ota-alert { font-size: 12.5px; font-weight: 700; color: var(--today); }
+.ota-sub + .ota-sub { border-top: 1px solid var(--line); padding-top: 4px; }

@@ -94,10 +94,19 @@ export default function OtaBookings() {
       const bl = buildings.find((x) => x.id === key);
       const byP = new Map<string, { name: string; cls: string; items: Booking[] }>();
       for (const b of items) { const pl = plat(b.ota); const g = byP.get(pl.cls) ?? { ...pl, items: [] }; g.items.push(b); byP.set(pl.cls, g); }
-      const plats = [...byP.values()].sort((a, b) => b.items.length - a.items.length).map((g) => ({ ...g, total: sum(g.items) }));
+      const plats = [...byP.values()].sort((a, b) => b.items.length - a.items.length).map((g) => {
+        const live = g.items.filter((x) => x.status !== "huy");
+        const pays = new Set(live.map((x) => x.pay_hint ?? "chua_ro"));
+        const pay = pays.size === 0 ? null : pays.size > 1 ? "hỗn hợp" : pays.has("nen_tang") ? "đã trả trên nền tảng" : pays.has("tai_quay") ? "thu tại quầy" : "chưa rõ cách trả";
+        return {
+          ...g, total: sum(g.items), nights: live.reduce((s, x) => s + (x.nights ?? 0), 0), pay,
+          noRoom: live.filter((x) => !((stays.get(x.id)?.room_id) ?? x.room_id)).length,
+          newMsg: g.items.filter((x) => { const m = x.guest_msgs?.[x.guest_msgs.length - 1]; return !!m && Date.now() - new Date(m.at).getTime() < 24 * 3600_000; }).length,
+        };
+      });
       return { key, title: bl ? `${bl.code} · ${bl.name}` : "Chưa chọn toà", code: bl?.code ?? "~", count: items.length, total: sum(items), plats };
     }).sort((a, b) => naturalCompare(a.code, b.code));
-  }, [list, buildings]);
+  }, [list, buildings, stays]);
   const cur = open ? [...stays.values()].find((x) => x.id === open) : undefined;
   const curRooms = useMemo(() => (cur ? rooms.filter((r) => r.building_id === cur.building_id && r.rent_mode === "dem") : []), [cur, rooms]);
 
@@ -125,8 +134,17 @@ export default function OtaBookings() {
                 </summary>
                 <div className="stack" style={{ gap: 10, marginTop: 10 }}>
                   {g.plats.map((pl) => (
-                    <details key={pl.cls} className={`ota-sub ota-pb-${pl.cls}`} open>
-                      <summary><span className={`ota-plat ota-p-${pl.cls}`}>{pl.name}</span><span className="small muted">{pl.items.length} đặt phòng · {vnd(pl.total)}</span></summary>
+                    <details key={pl.cls} className={`ota-sub ota-pb-${pl.cls}`}>
+                      <summary className="ota-sum">
+                        <span className={`ota-plat ota-p-${pl.cls}`}>{pl.name}</span>
+                        <span className="ota-sum-b">
+                          <b>{pl.items.length} đặt phòng · {pl.nights} đêm</b>
+                          <span className="ota-s">{vnd(pl.total)}{pl.pay ? ` · ${pl.pay}` : ""}</span>
+                          {pl.noRoom || pl.newMsg ? (
+                            <span className="ota-alert">{[pl.noRoom ? `${pl.noRoom} chưa xếp phòng` : "", pl.newMsg ? `${pl.newMsg} tin nhắn mới` : ""].filter(Boolean).join(" · ")}</span>
+                          ) : null}
+                        </span>
+                      </summary>
                       <div className="stack" style={{ gap: 10, marginTop: 8 }}>
                         {pl.items.map((b) => <Card key={b.id} b={b} stay={stays.get(b.id)} admin={admin} buildings={buildings} rooms={rooms} onSaved={load}
                           onOpen={(id) => setOpen(id)} onStarted={(id) => { setView("dang_o"); setOpen(id); }} />)}
