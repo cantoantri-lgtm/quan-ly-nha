@@ -24,8 +24,8 @@ const CASH_GROUPS: G[] = [{ k: "quan_ly", t: "Quản lý" }, { k: "lead_sale", t
 const OCC_GROUPS: G[] = [{ k: "quan_ly", t: "Quản lý" }, { k: "lead_sale", t: "Leader sale" }, { k: "sale", t: "Sale" }, { k: "toa", t: "Toà nhà" }];
 const STAY_GROUPS: G[] = [...OCC_GROUPS, { k: "kenh", t: "Kênh bán" }];
 const FB_GROUPS: G[] = [{ k: "toa", t: "Toà nhà" }, { k: "nhan_vien", t: "Nhân viên" }, { k: "lead", t: "Lead Sale" }];
-const SALE_NOTE = " Quản lý = Trưởng phòng Kinh doanh trong Sơ đồ công ty. Sale = nhân viên phòng Kinh doanh được gán phụ trách toà (Quản trị → Nhân sự); Leader sale = Trưởng nhóm của sale đó trong Sơ đồ công ty. Toà có nhiều sale thì số liệu toà tính cho mỗi người, nên dòng Cộng lấy theo toà.";
-const overlaps = (k: Group) => k === "sale" || k === "lead_sale" || k === "quan_ly";   // toà nhiều sale → tính cho mỗi người
+const SALE_NOTE = " Quản lý = Trưởng phòng Kinh doanh trong Sơ đồ công ty. Sale = nhân viên phòng Kinh doanh được gán phụ trách toà (Quản trị → Nhân sự); Leader sale = Trưởng nhóm của sale đó trong Sơ đồ công ty. Mỗi toà chỉ tính cho một sale: toà chưa có sale phụ trách thì Leader sale tạm phụ trách (ghi “tạm phụ trách”).";
+const overlaps = (k: Group) => k === "sale" || k === "lead_sale" || k === "quan_ly";   // nhóm theo người: cần bảng toà → sale (mỗi toà một sale, SQL 175)
 const n0 = (x: number | string | null | undefined) => Number(x ?? 0);
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : 0);
 const dmy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
@@ -165,7 +165,7 @@ function CashTab({ from, to, group, isManager }: { from: string; to: string; gro
       <Status rows={waiting ? null : rows} err={err} />
       {rows && rows.length && !waiting ? (
         <Pivot facts={facts} dims={dims} zero={caZero} add={caAdd} order={caOrder} total={sum} exportAs={xl("Bao-cao-thu-chi", "Báo cáo thu chi", from, to, group)}
-          totalLabel={overlaps(group) ? "Cộng (theo toà, không trùng)" : "Cộng"}
+          totalLabel="Cộng"
           head={<><th>Tiền phòng</th><th>Phiếu thu</th><th>Thuê đêm</th><th>Thu</th>{isManager ? <><th>Chi</th><th>Thu - chi</th></> : null}<th>Cọc (riêng)</th></>}
           cells={(a) => <><td><Money v={a.tp} /></td><td><Money v={a.pt} /></td><td><Money v={a.dem} /></td><td><b><Money v={a.thu} /></b></td>
             {isManager ? <><td><Money v={a.chi} /></td><td><Money v={a.rong} neg /></td></> : null}<td><Money v={a.coc} /></td></>} />
@@ -207,7 +207,7 @@ function OccTab({ from, to, group }: { from: string; to: string; group: Group })
       <Status rows={waiting ? null : rows} err={err} />
       {rows && rows.length && !waiting ? (
         <Pivot facts={facts} dims={dims} zero={oaZero} add={oaAdd} total={t} exportAs={xl("Bao-cao-lap-day", "Báo cáo lấp đầy", from, to, group)}
-          totalLabel={many ? "Cộng (theo toà, không trùng)" : "Cộng"}
+          totalLabel="Cộng"
           head={<>{many ? <th>Số toà</th> : null}<th>Phòng</th><th>Đang ở</th><th>Trống</th><th>Sửa / giữ</th><th>Hôm nay</th><th>Trong kỳ</th></>}
           cells={(a, d) => {
             const per = pct(a.od, a.rd);
@@ -255,7 +255,7 @@ function StayTab({ from, to, group }: { from: string; to: string; group: Group }
       <Status rows={waiting ? null : base} err={err} />
       {base.length && !waiting ? (
         <Pivot facts={facts} dims={dims} zero={saZero} add={saAdd} order={(a) => a.rev} total={t} exportAs={xl("Bao-cao-luu-tru", "Báo cáo lưu trú qua ngày", from, to, group)}
-          totalLabel={many ? "Cộng (theo toà, không trùng)" : "Cộng"}
+          totalLabel="Cộng"
           head={<>{!byCh ? <th>Công suất</th> : null}<th>Đêm có khách</th><th>Doanh thu</th><th>ADR</th>{!byCh ? <th>RevPAR</th> : null}<th>Hoa hồng</th><th>Còn lại</th></>}
           cells={(a) => <>
             {!byCh ? <td><span className="rpt-pc"><span className="rpt-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, pct(a.sold, a.av))}%` }} /></span><b className="num">{a.av ? `${pct(a.sold, a.av)}%` : ""}</b></span></td> : null}
