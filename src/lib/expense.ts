@@ -1,11 +1,12 @@
 import { friendlyError, supabase } from "./supabase";
 /** Khoản thu / chi của toà theo sổ thu chi (file SỔ ĐẦU TƯ LTR). SQL 090: building_ledger trả category theo đúng tên này. */
 export const INCOME_CATS = ["Tiền phòng", "Điện", "Nước", "Dịch vụ", "Xe", "Thuê đêm", "Khác"] as const;
-/** Khoản chi nhập tay hoặc chọn trên đề nghị thanh toán / tạm ứng gắn toà. Tiền thuê nhà nhập riêng ở "Chi phí & thuê nhà". */
-export const EXPENSE_CATS = ["Điện", "Nước", "Wifi", "Rác", "Bảo trì", "Hoa hồng môi giới", "Hoa hồng OTA", "Thưởng nóng", "Hoàn cọc",
+/** Khoản chi nhập tay hoặc chọn trên đề nghị thanh toán / tạm ứng gắn toà.
+ *  Tiền thuê nhà theo hợp đồng nhập ở "Chi phí & thuê nhà" và tự vào sổ; khoản "Tiền thuê nhà" ở đây dùng cho phần ngoài hợp đồng. */
+export const EXPENSE_CATS = ["Tiền thuê nhà", "Điện", "Nước", "Wifi", "Rác", "Bảo trì", "Hoa hồng môi giới", "Hoa hồng OTA", "Thưởng nóng", "Hoàn cọc",
   "Quản lý", "Dọn vệ sinh", "Lương bảo vệ", "Quảng cáo", "Khác"] as const;
 /** Thứ tự dòng chi trên báo cáo tổng: tiền thuê nhà đứng đầu */
-export const EXPENSE_ROWS = ["Tiền thuê nhà", ...EXPENSE_CATS] as const;
+export const EXPENSE_ROWS = EXPENSE_CATS;
 export const expenseOptions = EXPENSE_CATS.map((c) => [c, c] as const);
 
 /* ---------- Khoản chi toà do nhân viên ứng tiền (SQL 091) ---------- */
@@ -14,8 +15,14 @@ export type SettleStatus = "chua_quyet_toan" | "cho_quyet_toan" | "da_quyet_toan
 export const SETTLE_LABEL: Record<SettleStatus, string> = {
   chua_quyet_toan: "Chưa quyết toán", cho_quyet_toan: "Chờ quyết toán", da_quyet_toan: "Đã quyết toán",
 };
-export type PaySource = "nhan_vien" | "cong_ty";
-export const PAY_SOURCE: Record<PaySource, string> = { nhan_vien: "Nhân viên tự ứng tiền", cong_ty: "Công ty trả trực tiếp" };
+export type PaySource = "nhan_vien" | "cong_ty" | "chua_chi";
+export const PAY_SOURCE: Record<PaySource, string> = {
+  nhan_vien: "Nhân viên tự ứng tiền", cong_ty: "Công ty trả trực tiếp", chua_chi: "Chưa chi tiền, tạm ghi nhận chi phí",
+};
+/** Khoản chưa chi tiền (SQL 173): tính vào chi phí, chưa có tiền ra, không vào đề nghị thanh toán */
+export const isAccrued = (e: { pay_source?: string | null }) => e.pay_source === "chua_chi";
+export const payWho = (e: { pay_source?: string | null; paid_by: string | null }, name: (u: string | null) => string) =>
+  e.pay_source === "cong_ty" ? "Công ty trả" : e.pay_source === "chua_chi" ? "Chưa chi tiền" : name(e.paid_by);
 export type Expense = {
   id: string; building_id: string; spent_on: string; category: string; amount: number; note: string | null;
   paid_by: string | null; pay_source: PaySource; settle_status: SettleStatus; request_id: string | null;

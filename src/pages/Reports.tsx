@@ -404,7 +404,7 @@ function CostTab() {
         {!exps.length ? <p className="muted small" style={{ margin: 0 }}>Tháng này chưa có khoản chi.</p> : null}
         {exps.map((x) => (
           <div key={x.id} className="row small" style={{ justifyContent: "space-between", flexWrap: "nowrap", gap: 8, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-            <span style={{ minWidth: 0 }}><b>{bname(x.building_id)}</b> · {x.category} · {dmy(x.spent_on).slice(0, 5)}{x.note ? <span className="muted"> · {x.note}</span> : null}{x.settle_status ? <span className="muted"> · {x.pay_source === "cong_ty" ? "công ty trả" : SETTLE_LABEL[x.settle_status].toLowerCase()}</span> : null}</span>
+            <span style={{ minWidth: 0 }}><b>{bname(x.building_id)}</b> · {x.category} · {dmy(x.spent_on).slice(0, 5)}{x.note ? <span className="muted"> · {x.note}</span> : null}{x.settle_status ? <span className="muted"> · {x.pay_source === "cong_ty" ? "công ty trả" : x.pay_source === "chua_chi" ? "chưa chi tiền" : SETTLE_LABEL[x.settle_status].toLowerCase()}</span> : null}</span>
             <span className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
               <b className="num">{vnd(x.amount)}</b>
               <button className="btn ghost sm" onClick={() => { setEditE(x); setSheet("exp"); }}>Sửa</button>

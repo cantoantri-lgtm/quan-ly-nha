@@ -6,7 +6,7 @@ import { ddmmyyyy, todayVN, type DateRange, rangeLabel } from "../lib/dates";
 import { parseMoney, vnd } from "../lib/money";
 import { Combo, Empty, Sheet, TopBar } from "../components/ui";
 import "../office.css";
-import { EXP_COLS, EXPENSE_CATS, expenseOptions, PAY_SOURCE, saveExpense, SETTLE_LABEL,
+import { EXP_COLS, EXPENSE_CATS, expenseOptions, isAccrued, PAY_SOURCE, payWho, saveExpense, SETTLE_LABEL,
   type Expense, type PaySource, type SettleStatus } from "../lib/expense";
 
 /** Chi phí toà (trang quản lý toà): Sale / nhân sự phụ trách toà ghi khoản mình tự ứng tiền chi cho toà.
@@ -42,7 +42,8 @@ export default function BuildingExpenses({ buildingId, embedded, range }: { buil
   useEffect(() => { load(); }, [load]);
 
   const shown = useMemo(() => (rows ?? []).filter((r) => f === "all" || r.settle_status === f), [rows, f]);
-  const sum = (s?: SettleStatus) => (rows ?? []).filter((r) => !s || r.settle_status === s).reduce((t, r) => t + r.amount, 0);
+  const sum = (s?: SettleStatus) => (rows ?? []).filter((r) => !s || (r.settle_status === s && !isAccrued(r))).reduce((t, r) => t + r.amount, 0);
+  const accrued = (rows ?? []).filter(isAccrued).reduce((t, r) => t + r.amount, 0);
   const mineOpen = (rows ?? []).filter((r) => r.paid_by === profile?.id && r.settle_status === "chua_quyet_toan");
 
   async function del(e: Expense) {
@@ -71,6 +72,7 @@ export default function BuildingExpenses({ buildingId, embedded, range }: { buil
         <div className="rpt-kpis" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0,1fr))", gap: 8 }}>
           <div className="card" style={{ padding: 10 }}><b className="num">{vnd(sum())}</b><br /><small className="muted">{range ? `Tổng chi ${rangeLabel(range)}` : "Tổng chi tháng"}</small></div>
           <div className="card" style={{ padding: 10 }}><b className="num" style={{ color: sum("chua_quyet_toan") ? "var(--danger)" : undefined }}>{vnd(sum("chua_quyet_toan") + sum("cho_quyet_toan"))}</b><br /><small className="muted">Nhân viên đang ứng, chưa hoàn</small></div>
+          {accrued ? <div className="card" style={{ padding: 10, gridColumn: "1 / -1" }}><b className="num" style={{ color: "var(--today)" }}>{vnd(accrued)}</b><br /><small className="muted">Chưa chi tiền, tạm ghi nhận chi phí</small></div> : null}
         </div>
         {mineOpen.length ? (
           <div className="card row" style={{ padding: 10, justifyContent: "space-between" }}>
@@ -95,9 +97,9 @@ export default function BuildingExpenses({ buildingId, embedded, range }: { buil
                       <td className="num c-date" style={{ whiteSpace: "nowrap" }}>{ddmmyyyy(e.spent_on)}</td>
                       <td className="c-cat">{e.category}</td>
                       <td className="c-note">{e.note || <span className="muted">—</span>}</td>
-                      <td className="c-who" data-label="Người ứng">{e.pay_source === "cong_ty" ? "Công ty trả" : name(e.paid_by)}</td>
+                      <td className="c-who" data-label="Người ứng">{payWho(e, name)}</td>
                       <td className="r num c-amt"><b>{vnd(e.amount)}</b></td>
-                      <td className="c-st"><span style={{ color: COLOR[e.settle_status], fontWeight: 600, whiteSpace: "nowrap" }}>{SETTLE_LABEL[e.settle_status]}</span>
+                      <td className="c-st"><span style={{ color: isAccrued(e) ? "var(--today)" : COLOR[e.settle_status], fontWeight: 600, whiteSpace: "nowrap" }}>{isAccrued(e) ? "Chưa chi tiền" : SETTLE_LABEL[e.settle_status]}</span>
                         {e.request_id ? <><br /><Link to={`/van-phong/${e.request_id}`}>Xem đề nghị</Link></> : null}</td>
                       <td className="cash-acts c-act">
                         <button className="btn ghost sm" onClick={() => setView(e)}>Xem</button>
@@ -124,7 +126,7 @@ export default function BuildingExpenses({ buildingId, embedded, range }: { buil
               <dt>Khoản chi</dt><dd>{view.category}</dd>
               <dt>Số tiền</dt><dd className="num"><b>{vnd(view.amount)}</b></dd>
               <dt>Nội dung</dt><dd style={{ whiteSpace: "pre-wrap" }}>{view.note || "—"}</dd>
-              <dt>Hình thức</dt><dd>{view.pay_source === "cong_ty" ? "Công ty trả trực tiếp" : `Nhân viên ứng: ${name(view.paid_by)}`}</dd>
+              <dt>Hình thức</dt><dd>{view.pay_source === "nhan_vien" ? `Nhân viên ứng: ${name(view.paid_by)}` : PAY_SOURCE[view.pay_source]}</dd>
               <dt>Quyết toán</dt><dd style={{ color: COLOR[view.settle_status], fontWeight: 600 }}>{SETTLE_LABEL[view.settle_status]}{view.settled_at ? ` · ${ddmmyyyy(view.settled_at.slice(0, 10))}` : ""}</dd>
               {view.settle_note ? <><dt>Ghi chú quyết toán</dt><dd>{view.settle_note}</dd></> : null}
               <dt>Ghi lúc</dt><dd className="num">{new Date(view.created_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</dd>
@@ -177,9 +179,12 @@ function ExpenseSheet({ open, item, buildingId, payer, onClose, onDone }: {
         </div>
         <label className="field"><span>Số tiền (đ) *</span><input id="ex-amt" className="input num" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} required /></label>
         <label className="field"><span>Nội dung</span><input id="ex-note" className="input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="VD: Đổ rác tháng 11, thay bóng đèn hành lang" /></label>
-        {payer && !item ? (
+        {cat === "Tiền thuê nhà" ? <small className="muted">Tiền thuê theo hợp đồng đã tự vào sổ từ mục Chi phí &amp; thuê nhà. Chỉ ghi ở đây phần ngoài hợp đồng (thuế nộp thay, tiền thuê bổ sung…) để không tính hai lần.</small> : null}
+        {payer && (!item || isAccrued(item)) ? (
           <label className="field"><span>Hình thức</span><Combo id="ex-src" value={src} options={PAY_SOURCE} onChange={setSrc} label="Hình thức" />
-            <small className="muted">{src === "cong_ty" ? "Công ty đã trả: ghi luôn là Đã quyết toán." : "Người ghi là người ứng tiền, chờ quyết toán qua đề nghị thanh toán hoặc tạm ứng."}</small></label>
+            <small className="muted">{src === "cong_ty" ? "Công ty đã trả: ghi luôn là Đã quyết toán."
+              : src === "chua_chi" ? "Tính vào chi phí của toà trong tháng, chưa tính vào dòng tiền. Khi trả tiền thật, sửa khoản này và đổi hình thức."
+              : "Người ghi là người ứng tiền, chờ quyết toán qua đề nghị thanh toán hoặc tạm ứng."}</small></label>
         ) : null}
         <button className="btn block" disabled={busy}>{busy ? "Đang lưu…" : "Lưu"}</button>
       </form>

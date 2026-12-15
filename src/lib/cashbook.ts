@@ -2,7 +2,7 @@ import { paidViaLabel } from "./money";
 import { supabase } from "./supabase";
 import { addDaysISO, rangeLabel, type DateRange } from "./dates";
 import { saveWorkbook } from "./xlsx";
-import { EXP_COLS, EXPENSE_ROWS, INCOME_CATS, SETTLE_LABEL, type Expense } from "./expense";
+import { EXP_COLS, EXPENSE_ROWS, INCOME_CATS, PAY_SOURCE, SETTLE_LABEL, type Expense } from "./expense";
 import { INC_COLS, type OtherIncome } from "./income";
 
 /** Xuất Excel sổ thu chi của một toà trong một khoảng ngày (trang "Thu & chi toà nhà", mặc định trọn tháng).
@@ -132,7 +132,7 @@ export async function exportCashbook(b: { id: string; code: string; name: string
   ];
   c.getRow(1).font = { bold: true };
   exps.forEach((e) => c.addRow([dmy(e.spent_on), e.category, e.note ?? "", e.amount,
-    e.pay_source === "cong_ty" ? "Công ty trả trực tiếp" : "Nhân viên tự ứng", e.pay_source === "cong_ty" ? "" : nameOf(e.paid_by),
+    PAY_SOURCE[e.pay_source] ?? "Nhân viên tự ứng", e.pay_source === "nhan_vien" ? nameOf(e.paid_by) : "",
     SETTLE_LABEL[e.settle_status], e.settle_note ?? ""]));
   const cr = c.addRow(["", "Cộng", "", { formula: `SUM(D2:D${exps.length + 1})` }]);
   cr.font = { bold: true };
