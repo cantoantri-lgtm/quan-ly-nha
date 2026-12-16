@@ -30,6 +30,7 @@ export type Room = {
 };
 const ROOM_STATUS: Record<RoomStatus, string> = { trong: "Trống", dang_o: "Đang cho thuê", dang_sua: "Đang sửa", giu_cho: "Giữ chỗ" };
 const MODE: Record<string, string> = { thang: "Theo tháng", dem: "Theo đêm" };
+const RENT_MODE: Record<"thang" | "dem", string> = { thang: "Theo tháng (hợp đồng)", dem: "Theo đêm (lưu trú qua ngày, OTA)" };
 
 /** Đoán tầng từ mã phòng: 305 → 3, 1204 → 12, A305 → 3 */
 function guessFloor(code: string): number | null {
@@ -346,7 +347,7 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
     setTypeId(id);
     const t = types.find((x) => x.id === id);
     if (!t) return;
-    setMode(t.rent_mode);
+    if (isNew) setMode(t.rent_mode);   // phòng đã có: đổi loại không đổi hình thức cho thuê
     if (t.list_price != null) setPrice(fmt(t.list_price));
     if (t.max_occupants != null) setMaxOcc(String(t.max_occupants));
   }
@@ -392,6 +393,7 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
     setErr(null);
     const p = price.trim() ? parseMoney(price) : null;
     if (price.trim() && p == null) { setErr("Giá chưa đúng. Nhập dạng 4500000, 4.500.000 hoặc 4,5tr."); return; }
+    if (canEdit && mode === "dem" && room.rent_mode !== "dem" && hasContract) { setErr("Phòng đang có hợp đồng tháng: làm thủ tục trả phòng trước khi chuyển sang Theo đêm."); return; }
     if (leaseNeeded(status)) { onLease(null); return; }
     if (checkoutNeeded(status)) { if (canEdit) onCheckout(); else setErr("Phòng đang có hợp đồng: sale phụ trách toà, Giám sát hoặc Quản lý làm thủ tục trả phòng."); return; }
     setBusy(true);
@@ -430,6 +432,14 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
             ? <small className="muted">{canEdit ? 'Khách trả phòng: chọn "Trống" để mở bảng Trả phòng (chụp hiện trạng, số điện, biên bản, quyết toán cọc).' : "Khách trả phòng: báo sale phụ trách toà, Giám sát hoặc Quản lý làm thủ tục trả phòng."}</small> : null}
           {!canEdit && status === "dang_o" && room.status !== "dang_o" ? <small style={{ color: "var(--danger)" }}>Chỉ sale phụ trách toà, Giám sát hoặc Quản lý lập hợp đồng để chuyển phòng sang "Đang cho thuê".</small> : null}
         </label>
+        {canEdit ? (
+          <label className="field"><span>Hình thức cho thuê</span>
+            <Combo id="r-mode" value={mode} options={RENT_MODE} label="Hình thức cho thuê" onChange={(v) => setMode(v)} />
+            <small className="muted">{mode === "dem"
+              ? "Theo đêm: phòng hiện trong Khách lưu trú và danh sách xếp phòng khách OTA (Booking.com, Trip.com…)."
+              : "Theo tháng: cho thuê bằng hợp đồng tháng. Muốn nhận khách OTA thì chọn Theo đêm."}</small>
+            {mode === "dem" && room.rent_mode !== "dem" && hasContract ? <small style={{ color: "var(--danger)" }}>Phòng đang có hợp đồng tháng: trả phòng xong mới chuyển sang Theo đêm.</small> : null}</label>
+        ) : null}
         {pending.length ? (
           <section className="lease-pending" aria-label="Hồ sơ chờ thanh toán">
             <b className="small">Hồ sơ cho thuê chờ khách trả tiền</b>
@@ -472,14 +482,8 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
                 </>
               )}
             </div>
-            <div className="row" style={{ alignItems: "flex-start" }}>
-              <label className="field" style={{ flex: "1 1 140px" }}><span>Cho thuê</span>
-                <select id="r-mode" className="input" value={mode} onChange={(e) => setMode(e.target.value as "thang" | "dem")}>
-                  <option value="thang">Theo tháng</option><option value="dem">Theo đêm</option>
-                </select></label>
-              <label className="field" style={{ flex: "1 1 160px" }}><span>Giá {mode === "dem" ? "1 đêm" : "1 tháng"}</span>
-                <MoneyInput id="r-price" value={price} onChange={setPrice} /></label>
-            </div>
+            <label className="field"><span>Giá {mode === "dem" ? "1 đêm" : "1 tháng"}</span>
+              <MoneyInput id="r-price" value={price} onChange={setPrice} /></label>
             <label className="field"><span>Số người ở tối đa</span>
               <input id="r-max" className="input" inputMode="numeric" value={maxOcc} onChange={(e) => setMaxOcc(e.target.value.replace(/\D/g, ""))} /></label>
           </>
