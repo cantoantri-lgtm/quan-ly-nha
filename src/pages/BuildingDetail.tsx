@@ -244,7 +244,7 @@ export default function BuildingDetail() {
                   <span className="rc">{r.code}</span>
                   <span className="rp num">{vndShort(r.list_price)}{r.rent_mode === "dem" ? "/đêm" : ""}</span>
                   <span className="rs">{r.room_type || "Chưa phân loại"}</span>
-                  <span className="rst">{r.status === "dang_o" ? "Đang thuê" : ROOM_STATUS[r.status]}</span>
+                  <span className="rst">{r.status === "dang_o" ? "Đang thuê" : r.status === "trong" && canEdit && !selecting && !/^home\b/i.test(r.note ?? "") ? `Trống · ${r.rent_mode === "dem" ? "nhận khách" : "cho thuê"} ›` : ROOM_STATUS[r.status]}</span>
                 </button>
               ))}
             </div>
@@ -412,14 +412,24 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
   }
 
   // Bỏ đánh dấu HOME và lưu ngay, để chọn "Đang cho thuê" mở bước cho thuê (check in)
-  async function dropHome() {
+  async function dropHome(): Promise<boolean> {
     const next = note.trim().replace(/^home\b\s*[·:\-–]?\s*/i, "");
     setBusy(true);
     const { error } = await supabase.from("rooms").update({ note: next || null }).eq("id", room.id!);
     setBusy(false);
-    if (error) { setErr(friendlyError(error)); return; }
+    if (error) { setErr(friendlyError(error)); return false; }
     setNote(next);
     setStatus((room.status ?? "trong") as RoomStatus);
+    return true;
+  }
+
+  // Nút "Cho thuê": mở quy trình cho thuê (check in). Phòng HOME thì hỏi bỏ HOME trước.
+  async function startLease() {
+    if (isHome) {
+      if (!window.confirm(`Phòng ${room.code} đang đánh dấu HOME (nhân viên công ty ở). Bỏ HOME để cho khách thuê?`)) return;
+      if (!(await dropHome())) return;
+    }
+    onLease(null);
   }
 
   async function remove() {
@@ -433,6 +443,16 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
   return (
     <Sheet open onClose={onClose} title={isNew ? `Thêm phòng · ${building.code}` : `Phòng ${room.code}`}>
       <form className="stack" onSubmit={submit}>
+        {/* Nút việc chính của phòng: Cho thuê (check in) / Trả phòng / Nhận khách lưu trú */}
+        {canEdit && !isNew && mode === "thang" && room.status !== "dang_o" && hasContract === false && !pending.length ? (
+          <button type="button" className="btn block" disabled={busy} onClick={() => void startLease()}>Cho thuê phòng {room.code} (check in)</button>
+        ) : null}
+        {canEdit && !isNew && room.status === "dang_o" && hasContract ? (
+          <button type="button" className="btn secondary block" disabled={busy} onClick={() => onCheckout()}>Trả phòng {room.code} (check out)</button>
+        ) : null}
+        {!isNew && mode === "dem" && room.rent_mode === "dem" ? (
+          <Link className="btn block" to={`/luu-tru/${building.id}`}>Nhận khách lưu trú qua ngày</Link>
+        ) : null}
         {/* Trạng thái đặt đầu bảng để thấy ngay, không bị ảnh phòng đẩy xuống */}
         <label className="field"><span>Trạng thái</span>
           <Combo id="r-status" value={status} options={ROOM_STATUS as Record<RoomStatus, string>} onChange={pickStatus} />
