@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { friendlyError, supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
 import { ddmmyyyy, todayVN, type DateRange, rangeLabel } from "../lib/dates";
@@ -31,6 +31,16 @@ export default function BuildingExpenses({ buildingId, embedded, range }: { buil
   const [f, setF] = useState<Filter>("all");
   const [edit, setEdit] = useState<Expense | null | "new">(null);
   const [view, setView] = useState<Expense | null>(null);
+  // Mở thẳng một khoản chi từ báo cáo (?xem=id)
+  const [qs] = useSearchParams();
+  useEffect(() => {
+    const x = qs.get("xem");
+    if (!x || range) return;
+    supabase.from("building_expenses").select(EXP_COLS).eq("id", x).maybeSingle().then(({ data }) => {
+      const e = data as Expense | null;
+      if (e) { setMonth(ym(e.spent_on)); setView({ ...e, amount: Number(e.amount) }); }
+    });
+  }, [qs.get("xem")]);   // eslint-disable-line react-hooks/exhaustive-deps
   const name = (u: string | null) => (u ? people.find((p: { id: string }) => p.id === u)?.full_name ?? "—" : "Công ty");
 
   const load = useCallback(async () => {

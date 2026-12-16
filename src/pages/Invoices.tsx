@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { friendlyError, supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
 import { ddmm, todayVN, type DateRange } from "../lib/dates";
@@ -52,6 +52,15 @@ export default function Invoices({ buildingId, embedded, range }: { buildingId?:
   const [bank, setBank] = useState<PaySettings | null>(null);
   const [filter, setFilter] = useState<"" | "chua_thu" | "da_thu">("");
   const [openId, setOpenId] = useState<string | null>(null);
+  // Mở thẳng một hoá đơn từ báo cáo (?xem=id): chuyển sang tháng của hoá đơn đó
+  const [qs] = useSearchParams();
+  useEffect(() => {
+    const x = qs.get("xem");
+    if (!x || range) return;
+    supabase.from("invoices").select("period").eq("id", x).maybeSingle().then(({ data }) => {
+      if (data) { setPeriod((data as { period: string }).period.slice(0, 10)); setOpenId(x); }
+    });
+  }, [qs.get("xem")]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 

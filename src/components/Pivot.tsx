@@ -1,12 +1,14 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { naturalCompare } from "../lib/money";
 import { exportReport, parseShown, type XRow } from "../lib/xlsx";
 
 /** Một cấp của bảng pivot: gom dòng theo key, hiện label. */
 export type Dim<F> = { id: string; title: string; key: (f: F) => string; label: (f: F) => string;
-  rank?: (f: F) => number };   // thứ tự cố định trong cấp (nhỏ trước), đặt trước khi so tên
+  rank?: (f: F) => number;
+  link?: (f: F) => string | null };   // có thì dòng cuối (không mở xuống) là liên kết tới chứng từ   // thứ tự cố định trong cấp (nhỏ trước), đặt trước khi so tên
 
-type Node<A> = { path: string; key: string; label: string; rank: number; agg: A; level: number; children: Node<A>[] };
+type Node<A> = { path: string; key: string; label: string; rank: number; link: string | null; agg: A; level: number; children: Node<A>[] };
 
 /** Bảng pivot bấm mở xuống từng cấp (như Pivot Table của Excel).
  *  facts: số liệu ở mức chi tiết nhất; dims: các cấp từ ngoài vào trong; zero/add: cách cộng dồn. */
@@ -25,17 +27,17 @@ export default function Pivot<F, A>({ facts, dims, zero, add, head, cells, order
   const roots = useMemo(() => {
     const build = (list: F[], level: number, parent: string): Node<A>[] => {
       const d = dims[level];
-      const m = new Map<string, { label: string; rank: number; items: F[] }>();
+      const m = new Map<string, { label: string; rank: number; link: string | null; items: F[] }>();
       for (const f of list) {
         const k = d.key(f);
-        const g = m.get(k) ?? { label: d.label(f), rank: d.rank ? d.rank(f) : 0, items: [] };
+        const g = m.get(k) ?? { label: d.label(f), rank: d.rank ? d.rank(f) : 0, link: d.link ? d.link(f) : null, items: [] };
         g.items.push(f); m.set(k, g);
       }
       const nodes = [...m.entries()].map(([key, g]) => {
         const agg = zero();
         g.items.forEach((f) => add(agg, f));
         const path = `${parent}/${d.id}:${key}`;
-        return { path, key, label: g.label, rank: g.rank, agg, level, children: level + 1 < dims.length ? build(g.items, level + 1, path) : [] };
+        return { path, key, label: g.label, rank: g.rank, link: g.link, agg, level, children: level + 1 < dims.length ? build(g.items, level + 1, path) : [] };
       });
       const last = (n: Node<A>) => (/^(none|khong_toa)$/.test(n.key) ? 1 : 0);   // "Chưa gán…", "Không gắn toà" xuống cuối
       nodes.sort((a, b) => last(a) - last(b) || a.rank - b.rank || (level === 0 && order ? order(b.agg) - order(a.agg) : 0) || naturalCompare(a.label, b.label));
@@ -94,11 +96,15 @@ export default function Pivot<F, A>({ facts, dims, zero, add, head, cells, order
           return (
             <tr key={n.path} className={`pv-row pv-l${Math.min(n.level, 3)}`}>
               <td>
-                <button type="button" className="pv-cell" style={{ paddingLeft: n.level * 14 }} disabled={!can}
+                {!can && n.link ? (
+                  <Link to={n.link} className="pv-cell pv-link" style={{ paddingLeft: n.level * 14 }}>
+                    <span className="pv-caret" aria-hidden="true">↗</span><span>{n.label}</span>
+                  </Link>
+                ) : <button type="button" className="pv-cell" style={{ paddingLeft: n.level * 14 }} disabled={!can}
                   aria-expanded={can ? isOpen : undefined} onClick={() => toggle(n.path)}>
                   <span className="pv-caret" aria-hidden="true">{can ? (isOpen ? "▾" : "▸") : ""}</span>
                   <span>{n.label}{can && !isOpen ? <small className="muted"> ({n.children.length})</small> : null}</span>
-                </button>
+                </button>}
               </td>
               {cells(n.agg, dims[n.level])}
             </tr>

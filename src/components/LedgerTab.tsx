@@ -5,12 +5,14 @@ import { parseMoney, vnd } from "../lib/money";
 import { Combo, Empty } from "./ui";
 import { EXPENSE_ROWS, INCOME_CATS, PAY_SOURCE, saveExpense, type PaySource } from "../lib/expense";
 import { saveWorkbook } from "../lib/xlsx";
+import { Link } from "react-router-dom";
+import { docLink } from "../lib/ledgerDocs";
 
 /** Sổ thu chi toà (theo file SỔ ĐẦU TƯ LTR): báo cáo tổng theo tháng (Thu / Chi theo khoản, Lợi nhuận) + sổ chi tiết.
  *  Số liệu từ SQL 090 building_ledger: hoá đơn đã thu tách theo khoản, khoản thu khách, thuê đêm,
  *  chi nhập tay, ĐNTT / tạm ứng đã duyệt gắn toà, tiền thuê nhà. Chỉ Quản lý, Kế toán. */
 type L = { d: string; side: "thu" | "chi"; category: string; content: string; amount: number; source: string; ref: string | null;
-  building_id: string; building_code: string; room_code: string | null };
+  building_id: string; building_code: string; room_code: string | null; doc_kind?: string | null; doc_id?: string | null };
 
 const n0 = (x: number | string | null | undefined) => Number(x ?? 0);
 const dm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
@@ -179,7 +181,10 @@ export default function LedgerTab({ from, to }: { from: string; to: string }) {
               <tr key={i}>
                 <td style={{ minWidth: 190 }}>
                   <span className="muted">{dm(r.d)}{bid ? "" : ` · ${r.building_code}`}{r.room_code ? ` · P.${r.room_code}` : ""}</span><br />
-                  <b>{r.category}</b> · {r.content}<br /><small className="muted">{r.source}</small>
+                  {(() => { const to = docLink(r.doc_kind, r.doc_id, r.building_id);
+                    const body = <><b>{r.category}</b> · {r.content}{to ? " ↗" : ""}</>;
+                    return to ? <Link to={to} className="ld-link" title="Mở chứng từ gốc">{body}</Link> : body; })()}
+                  <br /><small className="muted">{r.source}</small>
                 </td>
                 <td>{r.side === "thu" ? vnd(r.amount) : ""}</td>
                 <td>{r.side === "chi" ? vnd(r.amount) : ""}</td>

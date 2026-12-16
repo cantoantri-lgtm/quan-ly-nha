@@ -14,6 +14,7 @@ import Pivot, { withSales, type Dim, type SaleMap, type WithSale } from "../comp
 import "../reports.css";
 import { exportDomTable, exportReport, type XRow } from "../lib/xlsx";
 import XlsxBtn from "../components/XlsxBtn";
+import { docLink } from "../lib/ledgerDocs";
 
 type Tab = "chot_thang" | "thu_chi" | "lap_day" | "luu_tru" | "phan_anh" | "loi_nhuan" | "so_thu_chi" | "chi_phi" | "doi_soat";
 type Group = "toa" | "nhan_vien" | "lead" | "sale" | "lead_sale" | "quan_ly" | "kenh";
@@ -44,7 +45,7 @@ export default function Reports() {
   const isLeadUp = can("bao_cao");   // tab Phản ánh: cùng quyền Báo cáo (report_feedback)
   const fin = isManager || isAccountant;   // Quản lý, Kế toán: chi phí, lợi nhuận, mọi toà
   const [qs] = useSearchParams();
-  const [tab, setTab] = useState<Tab>(() => { const t = qs.get("tab"); return t === "so_thu_chi" || t === "chot_thang" || t === "doi_soat" ? t : "thu_chi"; });
+  const [tab, setTab] = useState<Tab>(() => { const t = qs.get("tab"); return t === "so_thu_chi" || t === "chot_thang" || t === "doi_soat" || t === "chi_phi" || t === "loi_nhuan" ? t : "thu_chi"; });
   const [from, setFrom] = useState(() => monthStart(todayVN()));
   const [to, setTo] = useState(() => todayVN());
   const [groups, setGroups] = useState<Partial<Record<Tab, Group>>>({});
@@ -303,7 +304,10 @@ function FbTab({ from, to, group }: { from: string; to: string; group: Group }) 
   );
 }
 
-type PL = { building_id: string; building_name: string; nhom: "thu" | "chi" | "thue_nha" | "coc"; category: string; amount: number; so_dong: number };
+type LG = { d: string; side: "thu" | "chi"; category: string; content: string; amount: number; source: string; ref: string | null;
+  building_id: string; building_code: string; room_code: string | null; doc_kind: string | null; doc_id: string | null };
+type PL = { building_id: string; building_name: string; nhom: "thu" | "chi" | "thue_nha" | "coc"; category: string; amount: number; so_dong: number;
+  d?: string; content?: string; room?: string | null; doc_kind?: string | null; doc_id?: string | null };
 type PA = { thu: number; chi: number; thue: number; coc: number };
 const paZero = (): PA => ({ thu: 0, chi: 0, thue: 0, coc: 0 });
 const paAdd = (a: PA, f: PL) => { const v = n0(f.amount); if (f.nhom === "thu") a.thu += v; else if (f.nhom === "chi") a.chi += v; else if (f.nhom === "thue_nha") a.thue += v; else a.coc += v; };
@@ -314,10 +318,23 @@ const pCat = (f: PL) => (f.nhom === "thue_nha" ? "Tiền phòng" : f.nhom === "c
 const pRank = (f: PL) => { const c = pCat(f), i = CAT_ORDER.indexOf(c); return f.nhom === "coc" ? 1e9 : c === "Khác" ? 1e8 : i >= 0 ? i : 100; };
 const D_P_TOA: Dim<PL> = { id: "toa", title: "Toà", key: (f) => f.building_id, label: (f) => f.building_name };
 const D_P_CAT: Dim<PL> = { id: "danh_muc", title: "Danh mục", key: pCat, label: pCat, rank: pRank };
-const P_DIMS = [D_P_TOA, D_P_CAT];
+const D_P_DOC: Dim<PL> = { id: "chung_tu", title: "Chứng từ",
+  key: (f) => (f.doc_id ? `${f.doc_kind}:${f.doc_id}` : `${f.doc_kind ?? ""}:${f.d ?? ""}:${f.content ?? ""}`),
+  label: (f) => `${f.d ? `${f.d.slice(8, 10)}/${f.d.slice(5, 7)}` : ""}${f.room ? ` · P.${f.room}` : ""} · ${f.content ?? f.category}${f.nhom === "thue_nha" || f.nhom === "coc" ? ` (${f.category})` : ""}`,
+  rank: (f) => -Number((f.d ?? "").replace(/-/g, "")),
+  link: (f) => docLink(f.doc_kind, f.doc_id, f.building_id) };
+const P_DIMS = [D_P_TOA, D_P_CAT, D_P_DOC];
 
 function ProfitTab({ from, to }: { from: string; to: string }) {
-  const { rows, err } = useRpc<PL>("report_profit_lines", { p_from: from, p_to: to });
+  const { rows: lg, err } = useRpc<LG>("building_ledger", { p_building: null, p_from: from, p_to: to });
+  // Dòng sổ thu chi → dòng báo cáo: cọc thu / hoàn cọc ngoài lợi nhuận, tiền thuê nhà là chi của dòng Tiền phòng (giống report_profit_lines)
+  const rows = useMemo(() => lg ? lg.map((l): PL => {
+    const coc = (l.side === "thu" && l.category === "Tiền cọc") || (l.side === "chi" && l.category === "Hoàn cọc");
+    const nhom: PL["nhom"] = coc ? "coc" : l.side === "chi" && l.category === "Tiền thuê nhà" ? "thue_nha" : l.side;
+    return { building_id: l.building_id, building_name: l.building_code, nhom, category: l.category,
+      amount: (l.side === "chi" && l.category === "Hoàn cọc" ? -1 : 1) * n0(l.amount), so_dong: 1,
+      d: l.d, content: l.content, room: l.room_code, doc_kind: l.doc_kind, doc_id: l.doc_id };
+  }) : null, [lg]);
   const { buildings } = useSession();
   // Toà chưa có số liệu vẫn hiện một dòng 0 đ
   const facts = useMemo(() => {
@@ -325,7 +342,8 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
     const have = new Set(rows.map((r) => r.building_id));
     const empty = buildings.filter((b: { id: string }) => !have.has(b.id))
       .map((b: { id: string; code: string; name: string }) => ({ building_id: b.id, building_name: `${b.code} · ${b.name}`, nhom: "thu" as const, category: "Chưa có số liệu", amount: 0, so_dong: 0 }));
-    return [...rows.map((r) => ({ ...r, amount: n0(r.amount) })), ...empty];
+    const nm = new Map(buildings.map((b: { id: string; code: string; name: string }) => [b.id, `${b.code} · ${b.name}`]));
+    return [...rows.map((r) => ({ ...r, building_name: nm.get(r.building_id) ?? r.building_name })), ...empty];
   }, [rows, buildings]);
   const t = useMemo(() => { const s = paZero(); facts.forEach((f) => paAdd(s, f)); return s; }, [facts]);
   return (
@@ -351,7 +369,7 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
           }} />
       ) : null}
       <p className="muted small" style={{ margin: 0 }}>
-        Bấm vào toà có dấu ▸ để xem từng danh mục: thu, chi và lợi nhuận của tiền phòng, điện, nước… Số liệu lấy từ sổ thu chi toà.
+        Bấm vào toà có dấu ▸ để xem từng danh mục, bấm tiếp danh mục để xem từng chứng từ; bấm chứng từ (↗) để mở phiếu thu, hoá đơn, khoản chi hoặc đề nghị gốc. Số liệu lấy từ sổ thu chi toà.
         {" "}Tiền thuê nhà là khoản chi của dòng Tiền phòng. Lợi nhuận = Thu − Chi. Thu không gồm tiền cọc; tiền cọc thu vào và hoàn cọc hiện riêng ở cột Cọc.
         {" "}Chi phí gồm cả khoản “Chưa chi tiền, tạm ghi nhận chi phí” và đề nghị thanh toán, tạm ứng đã duyệt.
         {" "}Tiền thuê nhà theo hợp đồng tính đủ cả tháng (xem 01–16/12 vẫn tính đủ tháng 12); tháng nào đã nhập tay khoản chi “Tiền thuê nhà” thì lấy số nhập tay, không cộng thêm. Toà chưa nhập tiền thuê được tính 0, hãy nhập ở mục “Chi phí &amp; thuê nhà”.</p>

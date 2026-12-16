@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
 import { todayVN } from "../lib/dates";
@@ -193,6 +193,20 @@ export function StaffPayments() {
     setRows(bills.map((b) => ({ ...b, customer: m.get(b.customer_id) ?? null })));
   }, []);
   useEffect(() => { load(); }, [load]);
+  // Mở thẳng một phiếu thu từ báo cáo (?xem=id)
+  const [qs] = useSearchParams();
+  useEffect(() => {
+    const x = qs.get("xem");
+    if (!x) return;
+    (async () => {
+      const { data } = await supabase.from("customer_bills").select("*").eq("id", x).maybeSingle();
+      const b = data as Bill | null;
+      if (!b) return;
+      setFilter("all");
+      const { data: p } = await supabase.from("profiles").select("full_name,phone").eq("id", b.customer_id).maybeSingle();
+      setSel({ ...b, customer: (p as { full_name: string; phone: string | null } | null) ?? null });
+    })();
+  }, [qs.get("xem")]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   async function act(b: Bill, a: "xac_nhan" | "tu_choi" | "huy") {
     const { error } = await supabase.rpc("cbill_set", { p_bill: b.id, p_action: a });

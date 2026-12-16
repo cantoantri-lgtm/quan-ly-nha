@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { friendlyError, supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
 import { ddmmyyyy, monthRange, rangeLabel, todayVN, type DateRange } from "../lib/dates";
@@ -28,6 +28,16 @@ export default function BuildingIncomes({ buildingId, embedded, range }: { build
   const [f, setF] = useState<Filter>("all");
   const [edit, setEdit] = useState<OtherIncome | null | "new">(null);
   const [view, setView] = useState<OtherIncome | null>(null);
+  // Mở thẳng một khoản thu khác từ báo cáo (?xem=id)
+  const [qs] = useSearchParams();
+  useEffect(() => {
+    const x = qs.get("xem");
+    if (!x || range) return;
+    supabase.from("building_incomes").select(INC_COLS).eq("id", x).maybeSingle().then(({ data }) => {
+      const e = data as OtherIncome | null;
+      if (e) setView({ ...e, amount: Number(e.amount) });
+    });
+  }, [qs.get("xem")]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [picked, setPicked] = useState<string[]>([]);
   const name = (u: string | null) => (u ? people.find((p: { id: string }) => p.id === u)?.full_name ?? "—" : "—");
 
