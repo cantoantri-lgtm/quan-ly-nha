@@ -60,7 +60,7 @@ export default function Reports() {
     <>
       <TopBar title="Báo cáo" />
       <main className="main stack">
-        <div className="chips" role="tablist" aria-label="Loại báo cáo">
+        <div className="chips wrap" role="tablist" aria-label="Loại báo cáo">
           {tabs.map((x) => <button key={x.k} role="tab" className="chip" aria-pressed={tab === x.k} aria-selected={tab === x.k} onClick={() => setTab(x.k)}>{x.t}</button>)}
         </div>
         {range ? (
@@ -70,7 +70,7 @@ export default function Reports() {
           </div>
         ) : null}
         {list.length ? (
-          <div className="chips" role="group" aria-label="Nhóm theo">
+          <div className="chips wrap" role="group" aria-label="Nhóm theo">
             {list.map((g) => <button key={g.k} className="chip" aria-pressed={group === g.k} onClick={() => setGroup(g.k)}>Theo {g.k === "toa" || g.k === "nhan_vien" || g.k === "quan_ly" || g.k === "kenh" ? g.t.toLowerCase() : g.t}</button>)}
           </div>
         ) : null}
@@ -354,7 +354,7 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
         Bấm vào toà có dấu ▸ để xem từng danh mục: thu, chi và lợi nhuận của tiền phòng, điện, nước… Số liệu lấy từ sổ thu chi toà.
         {" "}Tiền thuê nhà là khoản chi của dòng Tiền phòng. Lợi nhuận = Thu − Chi. Thu không gồm tiền cọc; tiền cọc thu vào và hoàn cọc hiện riêng ở cột Cọc.
         {" "}Chi phí gồm cả khoản “Chưa chi tiền, tạm ghi nhận chi phí” và đề nghị thanh toán, tạm ứng đã duyệt.
-        {" "}Tiền thuê nhà theo hợp đồng chia theo số ngày của kỳ trong từng tháng (xem nửa tháng thì tính nửa tháng). Toà chưa nhập tiền thuê được tính 0, hãy nhập ở mục “Chi phí &amp; thuê nhà”.</p>
+        {" "}Tiền thuê nhà theo hợp đồng tính đủ cả tháng (xem 01–16/12 vẫn tính đủ tháng 12); tháng nào đã nhập tay khoản chi “Tiền thuê nhà” thì lấy số nhập tay, không cộng thêm. Toà chưa nhập tiền thuê được tính 0, hãy nhập ở mục “Chi phí &amp; thuê nhà”.</p>
     </>
   );
 }

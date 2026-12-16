@@ -183,7 +183,7 @@ function ExpenseSheet({ open, item, buildingId, payer, canAccrue, onClose, onDon
         </div>
         <label className="field"><span>Số tiền (đ) *</span><input id="ex-amt" className="input num" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} required /></label>
         <label className="field"><span>Nội dung</span><input id="ex-note" className="input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="VD: Đổ rác tháng 11, thay bóng đèn hành lang" /></label>
-        {cat === "Tiền thuê nhà" ? <small className="muted">Tiền thuê theo hợp đồng đã tự vào sổ từ mục Chi phí &amp; thuê nhà. Chỉ ghi ở đây phần ngoài hợp đồng (thuế nộp thay, tiền thuê bổ sung…) để không tính hai lần.</small> : null}
+        {cat === "Tiền thuê nhà" ? <small className="muted">Tiền thuê theo hợp đồng tự vào sổ từ mục Chi phí &amp; thuê nhà. Nhập tay khoản này thì sổ và báo cáo dùng số nhập tay cho tháng đó, bỏ số tự động (không tính hai lần).</small> : null}
         {/* Hình thức chi: mọi người đều thấy; lựa chọn theo quyền (Công ty trả: Quản lý / Kế toán; Chưa chi tiền: thêm Giám sát toà) */}
         {!item || item.settle_status === "chua_quyet_toan" ? (
           <label className="field"><span>Hình thức chi tiền</span><Combo id="ex-src" value={src} options={srcOpts} onChange={setSrc} label="Hình thức chi tiền" />

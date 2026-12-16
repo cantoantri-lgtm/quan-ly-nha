@@ -164,7 +164,7 @@ export default function LedgerTab({ from, to }: { from: string; to: string }) {
           {ledger.length > shown.length ? <button className="btn ghost sm" onClick={() => setShowAll(true)}>Xem cả {ledger.length} dòng</button> : null}
           <p className="muted small" style={{ margin: 0 }}>
             Thu: hoá đơn tiền phòng đã thu (tách tiền phòng, điện, nước, dịch vụ, xe), khoản thu khách, thuê đêm. Chi: khoản nhập ở "Chi phí & thuê nhà",
-            đề nghị thanh toán và tạm ứng đã duyệt có gắn toà (chọn "Khoản chi của toà" khi lập), tiền thuê nhà theo tháng.
+            đề nghị thanh toán và tạm ứng đã duyệt có gắn toà (chọn "Khoản chi của toà" khi lập), tiền thuê nhà theo hợp đồng (đủ cả tháng, ghi ngày 01; tháng đã nhập tay khoản “Tiền thuê nhà” thì chỉ lấy số nhập tay).
           </p>
         </>
       ) : null}
