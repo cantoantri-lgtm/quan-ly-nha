@@ -7,6 +7,7 @@ import { ID_NAME, type IdType } from "../lib/idDoc";
 import FileGallery from "./FileGallery";
 import { pricesSummary } from "./UnitPrices";
 import VehiclesPanel from "./VehiclesPanel";
+import { CONTRACT_SELECT, EditContract, OccupantsPanel, type Contract as FullContract } from "../pages/Contracts";
 
 /* Trong bảng phòng: hợp đồng đang hiệu lực (thời hạn, tiền, file đính kèm) và khách thuê (số người, CCCD, xe).
    Quyền xem theo RLS của hợp đồng, khách thuê, file. Số giấy tờ che giữa, xem đủ ở trang khách thuê. */
@@ -28,6 +29,10 @@ export default function RoomLease({ buildingId, roomId, maxPeople, canEdit }: { 
   const [openId, setOpenId] = useState<string | null>(null);
   const [tails, setTails] = useState<Record<string, Tail>>({});
   const [err, setErr] = useState<string | null>(null);
+  // Điều chỉnh hợp đồng ngay trong bảng phòng: sửa điều khoản, đổi người ở / người đứng tên
+  const [full, setFull] = useState<FullContract | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
 
   const load = useCallback(async () => {
     const { data } = await supabase.from("contracts")
@@ -48,6 +53,8 @@ export default function RoomLease({ buildingId, roomId, maxPeople, canEdit }: { 
     }
     const list = ((o.data ?? []) as unknown as Occ[]).sort((a, b) => (a.tenant_id === k.tenant_id ? -1 : b.tenant_id === k.tenant_id ? 1 : 0));
     setOcc(list);
+    const f = await supabase.from("contracts").select(CONTRACT_SELECT).eq("id", k.id).maybeSingle();
+    setFull((f.data as FullContract | null) ?? null);
   }, [roomId]);
   useEffect(() => { void load(); }, [load]);
 
@@ -60,7 +67,10 @@ export default function RoomLease({ buildingId, roomId, maxPeople, canEdit }: { 
       <section className="card stack room-sec" aria-label="Hợp đồng">
         <div className="row room-sec-h">
           <h3>Hợp đồng{c.code ? ` ${c.code}` : ""}</h3>
-          <Link className="btn ghost sm" to={`/toa/${buildingId}/hop-dong?mo=${c.id}`}>Mở hợp đồng</Link>
+          <span className="row" style={{ gap: 4, flexWrap: "nowrap" }}>
+            {canEdit && full ? <button type="button" className="btn secondary sm" onClick={() => setEditing(true)}>Sửa hợp đồng</button> : null}
+            <Link className="btn ghost sm" to={`/toa/${buildingId}/hop-dong?mo=${c.id}`}>Mở hợp đồng</Link>
+          </span>
         </div>
         <dl className="room-dl">
           <dt>Thời hạn</dt>
@@ -114,8 +124,17 @@ export default function RoomLease({ buildingId, roomId, maxPeople, canEdit }: { 
           );
         })}
         {err ? <div className="error-box small">Không tải được danh sách khách: {err}</div> : !occ.length ? <p className="muted small">Hợp đồng chưa ghi người ở.</p> : null}
+        {canEdit && full ? (
+          adjusting ? (
+            <div className="card stack" style={{ padding: 10 }}>
+              <OccupantsPanel c={full} canEdit onChanged={() => void load()} />
+              <button type="button" className="btn ghost sm" style={{ alignSelf: "flex-start" }} onClick={() => { setAdjusting(false); void load(); }}>Xong</button>
+            </div>
+          ) : <button type="button" className="btn secondary sm" style={{ alignSelf: "flex-start" }} onClick={() => setAdjusting(true)}>Thêm / đổi người ở, đổi người đứng tên</button>
+        ) : null}
         <VehiclesPanel contractId={c.id} active canEdit={canEdit} onChanged={() => undefined} />
       </section>
+      {editing && full ? <EditContract c={full} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); void load(); }} /> : null}
     </>
   );
 }

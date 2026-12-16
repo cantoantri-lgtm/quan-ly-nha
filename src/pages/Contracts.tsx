@@ -20,7 +20,7 @@ import { emptyPrices, priceColumns, pricesSummary, pricesText, UnitPriceFields, 
 import { ID_NAME, ID_PHOTOS, ID_TYPES, idError, normId, type IdType } from "../lib/idDoc";
 import "../files.css";
 
-type Contract = {
+export type Contract = {
   id: string; code: string | null; room_id: string; building_id: string; tenant_id: string; start_date: string; end_date: string | null;
   rent_amount: number; deposit_amount: number; deposit_status: "chua_thu" | "da_thu" | "da_hoan"; billing_day: number;
   status: "hieu_luc" | "da_ket_thuc" | "da_huy" | "cho_thanh_toan"; sign_method: "giay" | "dien_tu" | null; signed_on: string | null; note: string | null;
@@ -32,7 +32,8 @@ type Contract = {
 const ST: Record<Contract["status"], string> = { hieu_luc: "Hiệu lực", da_ket_thuc: "Đã kết thúc", da_huy: "Đã huỷ", cho_thanh_toan: "Chờ thanh toán" };
 const DEP: Record<Contract["deposit_status"], string> = { chua_thu: "Chưa thu cọc", da_thu: "Đã thu cọc", da_hoan: "Đã hoàn cọc" };
 const SIGN = { giay: "Ký giấy", dien_tu: "Ký điện tử" } as const;
-const SELECT = "*, rooms(code), tenants(full_name)";
+export const CONTRACT_SELECT = "*, rooms(code), tenants(full_name)";
+const SELECT = CONTRACT_SELECT;
 
 export default function Contracts() {
   const { id } = useParams();
@@ -227,7 +228,7 @@ function ContractView({ c, canManage, canEdit, onClose, onChanged }: { c: Contra
         </div>
 
         <ElecStartView c={c} />
-        <OccupantsPanel c={c} canEdit={canEdit} />
+        <OccupantsPanel c={c} canEdit={canEdit} onChanged={onChanged} />
         <VehiclesPanel contractId={c.id} active={c.status === "hieu_luc"} canEdit={canEdit} onChanged={onChanged} />
 
         <div className="row">
@@ -259,7 +260,7 @@ function ContractView({ c, canManage, canEdit, onClose, onChanged }: { c: Contra
 }
 
 /* ---------- Sửa hợp đồng (sale phụ trách toà, Giám sát, Quản lý) ---------- */
-function EditContract({ c, onClose, onSaved }: { c: Contract; onClose: () => void; onSaved: () => void }) {
+export function EditContract({ c, onClose, onSaved }: { c: Contract; onClose: () => void; onSaved: () => void }) {
   const { toast } = useSession();
   const fmt = (n: number) => new Intl.NumberFormat("vi-VN").format(n);
   const [code, setCode] = useState(c.code ?? "");
@@ -317,7 +318,7 @@ function EditContract({ c, onClose, onSaved }: { c: Contract; onClose: () => voi
 /* ---------- Người ở trong phòng: mỗi người phải đủ giấy tờ (CCCD: số + ảnh 2 mặt; hộ chiếu: số + ảnh trang thông tin) ---------- */
 type Occ = { id: string; tenant_id: string; move_in: string; move_out: string | null; tenants: { full_name: string; phone: string | null } | null };
 
-function OccupantsPanel({ c, canEdit }: { c: Contract; canEdit: boolean }) {
+export function OccupantsPanel({ c, canEdit, onChanged }: { c: Contract; canEdit: boolean; onChanged?: () => void }) {
   const { toast } = useSession();
   const [list, setList] = useState<Occ[]>([]);
   const [ok, setOk] = useState<Record<string, boolean>>({});
@@ -344,6 +345,18 @@ function OccupantsPanel({ c, canEdit }: { c: Contract; canEdit: boolean }) {
     toast(`Đã ghi ${o.tenants?.full_name ?? "khách"} chuyển đi.`); load();
   }
 
+  // Đổi người đứng tên hợp đồng (SQL 173): người mới phải đang ở và đủ giấy tờ
+  async function makeHolder(o: Occ) {
+    const name = o.tenants?.full_name ?? "khách";
+    if (!window.confirm(`Đổi người đứng tên hợp đồng sang ${name}?`)) return;
+    const out = window.confirm(`Người đứng tên cũ (${c.tenants?.full_name ?? "người cũ"}) chuyển đi luôn hôm nay?\n\nOK: chuyển đi. Huỷ: vẫn ở cùng phòng.`);
+    setBusy(o.id);
+    const { error } = await supabase.rpc("contract_change_holder", { p_contract: c.id, p_tenant: o.tenant_id, p_old_moves_out: out });
+    setBusy(null);
+    if (error) { toast(friendlyError(error)); return; }
+    toast(`${name} đứng tên hợp đồng.`); load(); onChanged?.();
+  }
+
   const full = max != null && list.length >= max;
   return (
     <section className="stack" style={{ gap: 6 }}>
@@ -351,6 +364,7 @@ function OccupantsPanel({ c, canEdit }: { c: Contract; canEdit: boolean }) {
         <b>Người ở ({list.length}{max ? `/${max}` : ""} người)</b>
         {canEdit && c.status === "hieu_luc" && !full ? <button type="button" className="btn secondary sm" onClick={() => setAdding(true)}>+ Người ở cùng</button> : null}
       </div>
+      {canEdit && c.status === "hieu_luc" ? <p className="muted small" style={{ margin: 0 }}>Đổi khách đứng tên: thêm người mới vào danh sách (đủ giấy tờ), bấm "Đứng tên HĐ" ở người đó, rồi cho người cũ chuyển đi nếu họ không ở nữa.</p> : null}
       <p className="muted small" style={{ margin: 0 }}>Mỗi người ở phải đủ giấy tờ: CCCD (số + ảnh 2 mặt) hoặc hộ chiếu với khách nước ngoài (số + ảnh trang thông tin), kèm xác nhận đồng ý lưu. Tiền nước khoán tính theo số người ở.</p>
       {list.map((o) => (
         <div key={o.id} className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap", borderTop: "1px solid var(--line)", paddingTop: 6 }}>
@@ -361,7 +375,12 @@ function OccupantsPanel({ c, canEdit }: { c: Contract; canEdit: boolean }) {
             <br /><small className={ok[o.tenant_id] ? "muted" : ""} style={ok[o.tenant_id] ? undefined : { color: "var(--danger)" }}>
               {ok[o.tenant_id] ? "Đủ giấy tờ" : "Thiếu CCCD / hộ chiếu: mở hồ sơ để bổ sung"} · vào ở {ddmmyyyy(o.move_in)}</small>
           </span>
-          {canEdit && o.tenant_id !== c.tenant_id ? <button type="button" className="btn ghost sm" disabled={busy === o.id} onClick={() => moveOut(o)}>Chuyển đi</button> : null}
+          {canEdit && c.status === "hieu_luc" && o.tenant_id !== c.tenant_id ? (
+            <span className="row" style={{ gap: 4, flexWrap: "nowrap" }}>
+              {ok[o.tenant_id] ? <button type="button" className="btn ghost sm" disabled={busy === o.id} onClick={() => void makeHolder(o)}>Đứng tên HĐ</button> : null}
+              <button type="button" className="btn ghost sm" disabled={busy === o.id} onClick={() => moveOut(o)}>Chuyển đi</button>
+            </span>
+          ) : null}
         </div>
       ))}
       {full && canEdit ? <small className="muted">Phòng đã đủ số người tối đa ({max}). Sửa "Số người tối đa" ở phòng nếu cần.</small> : null}

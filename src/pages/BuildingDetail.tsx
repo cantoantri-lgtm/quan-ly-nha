@@ -411,6 +411,17 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
     onSaved(isNew ? `Đã thêm phòng ${code.trim().toUpperCase()}.` : `Đã lưu phòng ${room.code}.`);
   }
 
+  // Bỏ đánh dấu HOME và lưu ngay, để chọn "Đang cho thuê" mở bước cho thuê (check in)
+  async function dropHome() {
+    const next = note.trim().replace(/^home\b\s*[·:\-–]?\s*/i, "");
+    setBusy(true);
+    const { error } = await supabase.from("rooms").update({ note: next || null }).eq("id", room.id!);
+    setBusy(false);
+    if (error) { setErr(friendlyError(error)); return; }
+    setNote(next);
+    setStatus((room.status ?? "trong") as RoomStatus);
+  }
+
   async function remove() {
     setBusy(true);
     const { error } = await supabase.from("rooms").delete().eq("id", room.id!);
@@ -430,6 +441,12 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
             ? <small className="muted">Chọn "Đang cho thuê" để mở bảng Cho thuê phòng. Phòng chuyển khi khách trả đủ tiền cọc và tiền phòng.</small> : null}
           {!isNew && room.status === "dang_o" && hasContract
             ? <small className="muted">{canEdit ? 'Khách trả phòng: chọn "Trống" để mở bảng Trả phòng (chụp hiện trạng, số điện, biên bản, quyết toán cọc).' : "Khách trả phòng: báo sale phụ trách toà, Giám sát hoặc Quản lý làm thủ tục trả phòng."}</small> : null}
+          {canEdit && !isNew && isHome && mode === "thang" && room.status !== "dang_o" && hasContract === false ? (
+            <div className="row" style={{ gap: 8, alignItems: "flex-start", flexWrap: "nowrap" }}>
+              <small style={{ color: "var(--late)", flex: 1 }}>Phòng đang đánh dấu HOME (nhân viên công ty ở) nên chọn "Đang cho thuê" không mở bước cho thuê, không lập hợp đồng. Cho khách thuê thì bỏ đánh dấu HOME.</small>
+              <button type="button" className="btn secondary sm" onClick={() => void dropHome()}>Bỏ HOME</button>
+            </div>
+          ) : null}
           {!canEdit && status === "dang_o" && room.status !== "dang_o" ? <small style={{ color: "var(--danger)" }}>Chỉ sale phụ trách toà, Giám sát hoặc Quản lý lập hợp đồng để chuyển phòng sang "Đang cho thuê".</small> : null}
         </label>
         {canEdit ? (
