@@ -54,7 +54,8 @@ export default function Reports() {
   const setGroup = (g: Group) => setGroups((cur) => ({ ...cur, [tab]: g }));
   const tabs: { k: Tab; t: string }[] = [
     { k: "thu_chi", t: "Thu chi" }, { k: "chot_thang", t: "Chốt tháng" }, { k: "lap_day", t: "Lấp đầy" }, { k: "luu_tru", t: "Lưu trú qua ngày" }, ...(isLeadUp ? [{ k: "phan_anh" as Tab, t: "Phản ánh" }] : []),
-    ...(fin ? [{ k: "loi_nhuan" as Tab, t: "Lợi nhuận" }, { k: "so_thu_chi" as Tab, t: "Sổ thu chi toà" }, { k: "chi_phi" as Tab, t: "Chi phí & thuê nhà" }, { k: "doi_soat" as Tab, t: "Đối soát" }] : []),
+    ...(fin || isLeadUp ? [{ k: "loi_nhuan" as Tab, t: "Lợi nhuận" }] : []),
+    ...(fin ? [{ k: "so_thu_chi" as Tab, t: "Sổ thu chi toà" }, { k: "chi_phi" as Tab, t: "Chi phí & thuê nhà" }, { k: "doi_soat" as Tab, t: "Đối soát" }] : []),
   ];
   const range = tab !== "chi_phi" && tab !== "chot_thang";
   return (
@@ -75,12 +76,12 @@ export default function Reports() {
             {list.map((g) => <button key={g.k} className="chip" aria-pressed={group === g.k} onClick={() => setGroup(g.k)}>Theo {g.k === "toa" || g.k === "nhan_vien" || g.k === "quan_ly" || g.k === "kenh" ? g.t.toLowerCase() : g.t}</button>)}
           </div>
         ) : null}
-        {tab === "thu_chi" ? <CashTab from={from} to={to} group={group} isManager={fin} /> : null}
+        {tab === "thu_chi" ? <CashTab from={from} to={to} group={group} /> : null}
         {tab === "chot_thang" ? <MonthCloseTab /> : null}
         {tab === "lap_day" ? <OccTab from={from} to={to} group={group} /> : null}
         {tab === "luu_tru" ? <StayTab from={from} to={to} group={group} /> : null}
         {tab === "phan_anh" && isLeadUp ? <FbTab from={from} to={to} group={group} /> : null}
-        {tab === "loi_nhuan" && fin ? <ProfitTab from={from} to={to} /> : null}
+        {tab === "loi_nhuan" && (fin || isLeadUp) ? <ProfitTab from={from} to={to} fin={fin} /> : null}
         {tab === "so_thu_chi" && fin ? <LedgerTab from={from} to={to} /> : null}
         {tab === "chi_phi" && fin ? <CostTab /> : null}
         {tab === "doi_soat" && fin ? <ReconcileTab from={from} to={to} /> : null}
@@ -117,7 +118,8 @@ function Money({ v, neg }: { v: number; neg?: boolean }) {
   return <span className={neg && v < 0 ? "neg num" : "num"}>{vnd(v)}</span>;
 }
 
-type CFD = { building_id: string | null; building_name: string; room_id: string | null; room_code: string; user_key: string; user_name: string; tien_phong: number; phieu_thu: number; doanh_thu_dem: number; tien_coc: number; chi: number; thu: number; rong: number };
+type CFD = { building_id: string | null; building_name: string; room_id: string | null; room_code: string; user_key: string; user_name: string; tien_phong: number; phieu_thu: number; doanh_thu_dem: number; tien_coc: number; chi: number; thu: number; rong: number;
+  d?: string; content?: string; doc_kind?: string | null; doc_id?: string | null };
 type OccR = { building_id: string; building_name: string; room_id: string; room_code: string; floor: number | null; status: string; room_days: number; occupied_days: number; list_price: number | null };
 const ROOM_ST: Record<string, string> = { dang_o: "Đang ở", trong: "Trống", dang_sua: "Đang sửa", giu_cho: "Giữ chỗ" };
 // Các cấp pivot dùng chung
@@ -129,6 +131,11 @@ const D_LEAD: Dim<{ lead_key: string; lead_name: string }> = { id: "lead", title
 const D_MGR: Dim<{ mgr_key: string; mgr_name: string }> = { id: "mgr", title: "Quản lý", key: (f) => f.mgr_key, label: (f) => f.mgr_name };
 // Phòng trong báo cáo thu chi: khoản không gắn phòng (thu khác, chi) gom vào "Không gắn phòng", xếp cuối
 const D_ROOM_C: Dim<CFD> = { id: "phong", title: "Phòng", key: (f) => f.room_id ?? "none", label: (f) => (f.room_id ? `P.${f.room_code}` : "Không gắn phòng") };
+const D_DOC_C: Dim<CFD> = { id: "chung_tu", title: "Chứng từ",
+  key: (f) => `${f.doc_kind}:${f.doc_id}`,
+  label: (f) => `${f.d ? `${f.d.slice(8, 10)}/${f.d.slice(5, 7)}` : ""} · ${f.chi ? "Chi" : f.tien_coc ? "Cọc" : "Thu"} · ${f.content ?? ""}`,
+  rank: (f) => -Number((f.d ?? "").replace(/-/g, "")),
+  link: (f) => (f.building_id ? docLink(f.doc_kind, f.doc_id, f.building_id) : null) };
 const D_USER: Dim<CFD> = { id: "nguoi_thu", title: "Người thu", key: (f) => f.user_key, label: (f) => f.user_name };
 // Nhóm phòng cùng giá niêm yết (SQL 152): đếm số phòng, đang ở, trống theo từng mức giá
 const D_PRICE: Dim<OccR> = { id: "gia", title: "Giá thuê", key: (f) => (f.list_price == null ? "none" : String(Number(f.list_price)).padStart(12, "0")), label: (f) => (f.list_price == null ? "Chưa nhập giá" : vnd(Number(f.list_price))) };
@@ -146,14 +153,16 @@ const caZero = (): CA => ({ tp: 0, pt: 0, dem: 0, coc: 0, chi: 0, thu: 0, rong: 
 const caAdd = (a: CA, f: CFD) => { a.tp += n0(f.tien_phong); a.pt += n0(f.phieu_thu); a.dem += n0(f.doanh_thu_dem); a.coc += n0(f.tien_coc); a.chi += n0(f.chi); a.thu += n0(f.thu); a.rong += n0(f.rong); };
 const caOrder = (a: CA) => a.thu;
 
-function CashTab({ from, to, group, isManager }: { from: string; to: string; group: Group; isManager: boolean }) {
-  const { rows, err } = useRpc<CFD>("report_cashflow_detail", { p_from: from, p_to: to });
+function CashTab({ from, to, group }: { from: string; to: string; group: Group }) {
+  // Từng chứng từ (SQL 178); Quản lý, Kế toán thấy mọi toà, sale thấy toà mình phụ trách — gồm cả khoản chi
+  const { rows, err } = useRpc<CFD>("report_cashflow_docs", { p_from: from, p_to: to });
+  const isManager = true;
   const map = useSaleMap(overlaps(group));
   const sum = useMemo(() => { const s = caZero(); (rows ?? []).forEach((r) => caAdd(s, r)); return s; }, [rows]);
   // Cấp mở xuống theo nhóm đang chọn
   const dims = useMemo(() => (
-    group === "quan_ly" ? [D_MGR, D_LEAD, D_SALE, D_TOA_S, D_ROOM_C] : group === "lead_sale" ? [D_LEAD, D_SALE, D_TOA_S, D_ROOM_C]
-      : group === "sale" ? [D_SALE, D_TOA_S, D_ROOM_C] : group === "nhan_vien" ? [D_USER, D_TOA_S, D_ROOM_C] : [D_TOA, D_ROOM_C]
+    group === "quan_ly" ? [D_MGR, D_LEAD, D_SALE, D_TOA_S, D_ROOM_C, D_DOC_C] : group === "lead_sale" ? [D_LEAD, D_SALE, D_TOA_S, D_ROOM_C, D_DOC_C]
+      : group === "sale" ? [D_SALE, D_TOA_S, D_ROOM_C, D_DOC_C] : group === "nhan_vien" ? [D_USER, D_TOA_S, D_ROOM_C, D_DOC_C] : [D_TOA, D_ROOM_C, D_DOC_C]
   ) as unknown as Dim<WithSale<CFD>>[], [group]);
   const facts = useMemo(() => (overlaps(group) ? (map ? withSales(rows ?? [], map) : []) : (rows ?? []) as WithSale<CFD>[]), [rows, map, group]);
   const waiting = overlaps(group) && rows !== null && map === null;
@@ -161,7 +170,7 @@ function CashTab({ from, to, group, isManager }: { from: string; to: string; gro
     <>
       <div className="rpt-kpis">
         <div className="rpt-kpi"><b>{vnd(sum.thu)}</b><span>Tổng thu (không gồm cọc)</span></div>
-        {isManager ? <div className="rpt-kpi"><b>{vnd(sum.chi)}</b><span>Tổng chi</span></div> : <div className="rpt-kpi"><b>{vnd(sum.coc)}</b><span>Tiền cọc đã thu</span></div>}
+        <div className="rpt-kpi"><b>{vnd(sum.chi)}</b><span>Tổng chi · cọc đã thu {vnd(sum.coc)}</span></div>
       </div>
       <Status rows={waiting ? null : rows} err={err} />
       {rows && rows.length && !waiting ? (
@@ -175,7 +184,7 @@ function CashTab({ from, to, group, isManager }: { from: string; to: string; gro
         Bấm vào dòng có dấu ▸ để mở xuống cấp chi tiết. Tính theo ngày thu: hoá đơn tiền phòng (ngày đánh dấu đã thu), phiếu thu khách (ngày xác nhận), doanh thu thuê đêm. Tiền cọc hiện riêng, không cộng vào Thu.
         {" "}Người thu là người bấm xác nhận; tiền về tự động qua SePay xếp vào “chưa rõ người”.
         {overlaps(group) ? SALE_NOTE : ""}
-        {isManager ? " Chi tính cho người nhập khoản chi." : ""}
+        {" "}Chi gồm khoản chi nhập tay đã trả và đề nghị thanh toán, tạm ứng đã duyệt của toà; với nhóm theo người, chi tính cho người nhập khoản chi. Bấm dòng chứng từ (↗) để mở phiếu gốc.
       </p>
     </>
   );
@@ -323,9 +332,10 @@ const D_P_DOC: Dim<PL> = { id: "chung_tu", title: "Chứng từ",
   label: (f) => `${f.d ? `${f.d.slice(8, 10)}/${f.d.slice(5, 7)}` : ""}${f.room ? ` · P.${f.room}` : ""} · ${f.content ?? f.category}${f.nhom === "thue_nha" || f.nhom === "coc" ? ` (${f.category})` : ""}`,
   rank: (f) => -Number((f.d ?? "").replace(/-/g, "")),
   link: (f) => docLink(f.doc_kind, f.doc_id, f.building_id) };
+const P_DIMS_SALE = [D_P_TOA, D_P_CAT, { ...D_P_DOC, link: (f: PL) => (f.doc_kind === "thue_toa" ? null : docLink(f.doc_kind, f.doc_id, f.building_id)) }];
 const P_DIMS = [D_P_TOA, D_P_CAT, D_P_DOC];
 
-function ProfitTab({ from, to }: { from: string; to: string }) {
+function ProfitTab({ from, to, fin }: { from: string; to: string; fin: boolean }) {
   const { rows: lg, err } = useRpc<LG>("building_ledger", { p_building: null, p_from: from, p_to: to });
   // Dòng sổ thu chi → dòng báo cáo: cọc thu / hoàn cọc ngoài lợi nhuận, tiền thuê nhà là chi của dòng Tiền phòng (giống report_profit_lines)
   const rows = useMemo(() => lg ? lg.map((l): PL => {
@@ -340,7 +350,7 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
   const facts = useMemo(() => {
     if (!rows) return [];
     const have = new Set(rows.map((r) => r.building_id));
-    const empty = buildings.filter((b: { id: string }) => !have.has(b.id))
+    const empty = buildings.filter((b: { id: string }) => fin && !have.has(b.id))
       .map((b: { id: string; code: string; name: string }) => ({ building_id: b.id, building_name: `${b.code} · ${b.name}`, nhom: "thu" as const, category: "Chưa có số liệu", amount: 0, so_dong: 0 }));
     const nm = new Map(buildings.map((b: { id: string; code: string; name: string }) => [b.id, `${b.code} · ${b.name}`]));
     return [...rows.map((r) => ({ ...r, building_name: nm.get(r.building_id) ?? r.building_name })), ...empty];
@@ -356,7 +366,7 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
       </div>
       <Status rows={rows} err={err} />
       {rows && facts.length ? (
-        <Pivot facts={facts} dims={P_DIMS} zero={paZero} add={paAdd} order={paLn} total={t} exportAs={xl("Bao-cao-loi-nhuan", "Báo cáo lợi nhuận", from, to)}
+        <Pivot facts={facts} dims={fin ? P_DIMS : P_DIMS_SALE} zero={paZero} add={paAdd} order={paLn} total={t} exportAs={xl("Bao-cao-loi-nhuan", "Báo cáo lợi nhuận", from, to)}
           head={<><th>Thu</th><th>Chi</th><th>Lợi nhuận</th><th>Cọc (riêng)</th></>}
           cells={(a, d) => {
             const top = d.id === "toa", onlyCoc = !a.thu && !a.chi && !a.thue && a.coc;
