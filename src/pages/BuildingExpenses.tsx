@@ -21,8 +21,10 @@ const COLOR: Record<SettleStatus, string> = { chua_quyet_toan: "var(--danger)", 
 export default function BuildingExpenses({ buildingId, embedded, range }: { buildingId?: string; embedded?: boolean; range?: DateRange } = {}) {
   const params = useParams();
   const id = buildingId ?? params.id ?? "";
-  const { buildings, profile, people, isManager, isAccountant, toast } = useSession();
+  const { buildings, profile, people, isManager, isAccountant, isSupervisor, myBuildingIds, toast } = useSession();
   const payer = isManager || isAccountant;
+  // Ghi "Chưa chi tiền" được: Quản lý, Kế toán, Giám sát của toà (giống expense_save, SQL 173)
+  const canAccrue = payer || (isSupervisor && myBuildingIds.includes(id));
   const b = buildings.find((x: { id: string }) => x.id === id);
   const [month, setMonth] = useState(() => ym(todayVN()));
   const [rows, setRows] = useState<Expense[] | null>(null);
@@ -116,7 +118,7 @@ export default function BuildingExpenses({ buildingId, embedded, range }: { buil
         )}
         <p className="muted small" style={{ margin: 0 }}>Sửa, xoá được khi khoản chưa quyết toán (người ghi hoặc Quản lý, Kế toán). Khoản đã đưa vào đề nghị thanh toán thì xem ở đề nghị.</p>
       </Wrap>
-      <ExpenseSheet open={edit !== null} item={edit === "new" ? null : edit} buildingId={id} payer={payer}
+      <ExpenseSheet open={edit !== null} item={edit === "new" ? null : edit} buildingId={id} payer={payer} canAccrue={canAccrue}
         onClose={() => setEdit(null)} onDone={() => { setEdit(null); load(); }} />
       <Sheet open={!!view} onClose={() => setView(null)} title="Chi tiết khoản chi">
         {view ? (
@@ -143,8 +145,8 @@ export default function BuildingExpenses({ buildingId, embedded, range }: { buil
   );
 }
 
-function ExpenseSheet({ open, item, buildingId, payer, onClose, onDone }: {
-  open: boolean; item: Expense | null; buildingId: string; payer: boolean; onClose: () => void; onDone: () => void;
+function ExpenseSheet({ open, item, buildingId, payer, canAccrue, onClose, onDone }: {
+  open: boolean; item: Expense | null; buildingId: string; payer: boolean; canAccrue: boolean; onClose: () => void; onDone: () => void;
 }) {
   const { toast } = useSession();
   const [d, setD] = useState(todayVN());
@@ -169,6 +171,8 @@ function ExpenseSheet({ open, item, buildingId, payer, onClose, onDone }: {
     } catch (ex) { toast((ex as Error).message); }
     setBusy(false);
   }
+  const srcOpts = Object.fromEntries(Object.entries(PAY_SOURCE).filter(([k]) =>
+    k === "nhan_vien" || k === src || (k === "cong_ty" && payer) || (k === "chua_chi" && canAccrue))) as Record<PaySource, string>;
   const catOpts = (EXPENSE_CATS as readonly string[]).includes(cat) ? expenseOptions : [...expenseOptions, [cat, cat] as const];
   return (
     <Sheet open={open} onClose={onClose} title={item ? "Sửa khoản chi" : "Ghi khoản chi toà"}>
@@ -180,11 +184,13 @@ function ExpenseSheet({ open, item, buildingId, payer, onClose, onDone }: {
         <label className="field"><span>Số tiền (đ) *</span><input id="ex-amt" className="input num" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} required /></label>
         <label className="field"><span>Nội dung</span><input id="ex-note" className="input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="VD: Đổ rác tháng 11, thay bóng đèn hành lang" /></label>
         {cat === "Tiền thuê nhà" ? <small className="muted">Tiền thuê theo hợp đồng đã tự vào sổ từ mục Chi phí &amp; thuê nhà. Chỉ ghi ở đây phần ngoài hợp đồng (thuế nộp thay, tiền thuê bổ sung…) để không tính hai lần.</small> : null}
-        {payer && (!item || isAccrued(item)) ? (
-          <label className="field"><span>Hình thức</span><Combo id="ex-src" value={src} options={PAY_SOURCE} onChange={setSrc} label="Hình thức" />
+        {/* Hình thức chi: mọi người đều thấy; lựa chọn theo quyền (Công ty trả: Quản lý / Kế toán; Chưa chi tiền: thêm Giám sát toà) */}
+        {!item || item.settle_status === "chua_quyet_toan" ? (
+          <label className="field"><span>Hình thức chi tiền</span><Combo id="ex-src" value={src} options={srcOpts} onChange={setSrc} label="Hình thức chi tiền" />
             <small className="muted">{src === "cong_ty" ? "Công ty đã trả: ghi luôn là Đã quyết toán."
               : src === "chua_chi" ? "Tính vào chi phí của toà trong tháng, chưa tính vào dòng tiền. Khi trả tiền thật, sửa khoản này và đổi hình thức."
-              : "Người ghi là người ứng tiền, chờ quyết toán qua đề nghị thanh toán hoặc tạm ứng."}</small></label>
+              : "Người ghi là người ứng tiền, chờ quyết toán qua đề nghị thanh toán hoặc tạm ứng."}
+              {!payer ? " Khoản công ty trả thẳng cho nhà cung cấp: báo Kế toán ghi." : ""}</small></label>
         ) : null}
         <button className="btn block" disabled={busy}>{busy ? "Đang lưu…" : "Lưu"}</button>
       </form>
