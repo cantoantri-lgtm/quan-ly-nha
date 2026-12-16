@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { friendlyError, supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
-import { vnd } from "../lib/money";
+import { parseMoney, vnd } from "../lib/money";
 import { Combo, Empty } from "./ui";
-import { EXPENSE_ROWS, INCOME_CATS } from "../lib/expense";
+import { EXPENSE_ROWS, INCOME_CATS, PAY_SOURCE, saveExpense, type PaySource } from "../lib/expense";
 import { saveWorkbook } from "../lib/xlsx";
 
 /** Sổ thu chi toà (theo file SỔ ĐẦU TƯ LTR): báo cáo tổng theo tháng (Thu / Chi theo khoản, Lợi nhuận) + sổ chi tiết.
@@ -32,13 +32,39 @@ export default function LedgerTab({ from, to }: { from: string; to: string }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [adj, setAdj] = useState<{ key: string; bid: string; ym: string; id: string | null; amt: string; src: PaySource; note: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  /** Điều chỉnh tiền thuê toà của một tháng: sửa khoản nhập tay nếu đã có, chưa có thì tạo mới (số nhập tay thay số tự tính) */
+  async function openAdjust(r: L, key: string) {
+    const ym = r.d.slice(0, 7);
+    const end = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 1);
+    const next = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-01`;
+    const { data } = await supabase.from("building_expenses").select("id, amount, pay_source, note")
+      .eq("building_id", r.building_id).eq("category", "Tiền thuê nhà").gte("spent_on", `${ym}-01`).lt("spent_on", next).limit(1);
+    const e = (data as { id: string; amount: number; pay_source: PaySource; note: string | null }[] | null)?.[0];
+    setAdj({ key, bid: r.building_id, ym, id: e?.id ?? null, amt: String(n0(e?.amount ?? r.amount)), src: e?.pay_source ?? "cong_ty",
+      note: e?.note ?? `Tiền thuê nhà tháng ${ym.slice(5, 7)}/${ym.slice(0, 4)}` });
+  }
+  async function saveAdjust() {
+    if (!adj) return;
+    const a = parseMoney(adj.amt);
+    if (!a || a <= 0) { toast("Nhập số tiền thuê lớn hơn 0"); return; }
+    setSaving(true);
+    try {
+      await saveExpense({ id: adj.id, building: adj.bid, date: `${adj.ym}-01`, category: "Tiền thuê nhà", amount: a, note: adj.note, source: adj.src });
+      toast("Đã điều chỉnh tiền thuê nhà"); setAdj(null); setReload((x) => x + 1);
+    } catch (e) { toast((e as Error).message); }
+    setSaving(false);
+  }
 
   useEffect(() => {
     setRows(null); setErr("");
     supabase.rpc("building_ledger", { p_building: bid || null, p_from: from, p_to: to }).then(({ data, error }) => {
       if (error) setErr(friendlyError(error)); else setRows(((data as L[]) ?? []).map((r) => ({ ...r, amount: n0(r.amount) })));
     });
-  }, [bid, from, to]);
+  }, [bid, from, to, reload]);
 
   const months = useMemo(() => monthsOf(from, to), [from, to]);
   const sum = useMemo(() => {
@@ -157,7 +183,26 @@ export default function LedgerTab({ from, to }: { from: string; to: string }) {
                 </td>
                 <td>{r.side === "thu" ? vnd(r.amount) : ""}</td>
                 <td>{r.side === "chi" ? vnd(r.amount) : ""}</td>
-                <td style={{ fontSize: 12 }}>{r.ref ?? ""}</td>
+                <td style={{ fontSize: 12 }}>{r.ref ?? ""}
+                  {r.side === "chi" && r.category === "Tiền thuê nhà" && (r.source === "Thuê toà" || r.source === "Nhập chi") ? (
+                    <><br /><button type="button" className="btn ghost sm" onClick={() => void openAdjust(r, `${i}`)}>Điều chỉnh</button></>
+                  ) : null}
+                  {adj?.key === `${i}` ? (
+                    <div className="stack" style={{ gap: 6, marginTop: 6, minWidth: 210 }}>
+                      <label className="field"><span>Tiền thuê tháng {adj.ym.slice(5, 7)}/{adj.ym.slice(0, 4)} (đ)</span>
+                        <input className="input num" inputMode="decimal" value={adj.amt} onChange={(e) => setAdj({ ...adj, amt: e.target.value })} /></label>
+                      <label className="field"><span>Hình thức</span>
+                        <Combo id={`adj-src-${i}`} value={adj.src} options={PAY_SOURCE} onChange={(v) => setAdj({ ...adj, src: v as PaySource })} label="Hình thức" /></label>
+                      <label className="field"><span>Ghi chú</span>
+                        <input className="input" value={adj.note} onChange={(e) => setAdj({ ...adj, note: e.target.value })} /></label>
+                      <div className="row" style={{ gap: 6 }}>
+                        <button type="button" className="btn sm" disabled={saving} onClick={() => void saveAdjust()}>{saving ? "Đang lưu…" : "Lưu"}</button>
+                        <button type="button" className="btn ghost sm" onClick={() => setAdj(null)}>Huỷ</button>
+                      </div>
+                      <small className="muted">Số này thay số tự tính theo hợp đồng cho riêng tháng này. Đổi giá thuê lâu dài thì sửa ở “Chi phí &amp; thuê nhà”.</small>
+                    </div>
+                  ) : null}
+                </td>
               </tr>
             ))}</tbody>
           </table></div>
