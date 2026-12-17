@@ -9,6 +9,7 @@ import { Combo, Sheet } from "./ui";
 import ElecStartField, { emptyElecStart, type ElecStart } from "./ElecStartField";
 import FileGallery from "./FileGallery";
 import PayQR from "./PayQR";
+import "../office.css";
 import "../lease.css";
 
 /* Bảng "Trả phòng" 3 bước (SQL 135, quy trình QT-NP-01). Mở khi đổi phòng "Đang cho thuê" sang trạng thái khác,
@@ -32,6 +33,8 @@ type Quote = {
   rent_mode: "thang" | "dem"; room_code: string; start_date: string; deposit: number; deposit_amount: number; deposit_status: string;
   elec_start: number | null; elec_from: number | null; elec_from_period: string | null; elec_price: number | null;
   unpaid: { id: string; period: string; amount: number }[]; checkout: Checkout | null; bill: Bill | null; check: string | null;
+  /** SQL 179: tháng trả phòng đã thu đủ tháng → tiền khách đóng dư theo số ngày ở (sale tự xử lý khi cấn trừ cọc) */
+  thu_du?: number;
 };
 
 const fmt = (n: number) => new Intl.NumberFormat("vi-VN").format(n);
@@ -242,6 +245,8 @@ export default function CheckoutWizard({ buildingId, roomId, contractId, roomCod
           {step === 1 ? (
             <section className="stack" aria-label="Quyết toán">
               {depWarn ? <div className="error-box small">Tiền cọc {vnd(q.deposit_amount)} chưa ghi nhận đã thu nên không trừ vào quyết toán. Kiểm tra lại với Kế toán.</div> : null}
+              {Number(q.thu_du ?? 0) > 0 ? <div className="inv-lock small">Hoá đơn tháng trả phòng đã thu đủ tháng. Tính theo số ngày ở, khách đã đóng dư <b>{vnd(Number(q.thu_du))}</b> (tiền phòng, dịch vụ, xe). Sale tự cấn trừ vào cọc hoặc hoàn lại cho khách.</div> : null}
+              <small className="muted">Hoá đơn tháng trả phòng chưa thu đã được tính lại theo số ngày ở (tiền phòng, dịch vụ, xe).</small>
               <div className="lease-lines" role="group" aria-label="Các khoản phát sinh">
                 {lines.length ? null : <p className="muted small" style={{ margin: 0 }}>Không có khoản phát sinh: hoàn đủ tiền cọc.</p>}
                 {lines.map((l) => (

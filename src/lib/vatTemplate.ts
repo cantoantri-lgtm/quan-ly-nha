@@ -90,7 +90,7 @@ export function invoiceItems(r: VatRow): Item[] {
   if (sum.phong > 0) out.push({ name: roomName, rate: roomRate, gross: sum.phong, pre: preOf(sum.phong, roomRate), group: "phong" });
   if (sum.dien_nuoc > 0) out.push({ name: `${VAT_GROUP_NAME.dien_nuoc} Tháng ${m}`, rate: SVC_RATE, gross: sum.dien_nuoc, pre: preOf(sum.dien_nuoc, SVC_RATE), group: "dien_nuoc" });
   if (sum.dich_vu > 0) out.push({ name: `${VAT_GROUP_NAME.dich_vu} Tháng ${m}`, rate: SVC_RATE, gross: sum.dich_vu, pre: preOf(sum.dich_vu, SVC_RATE), group: "dich_vu" });
-  return [...out, ...others];
+  return [...out, ...others.filter((o) => o.gross > 0)];
 }
 
 /** Hộ chiếu ghi cột "Số hộ chiếu", còn lại ghi cột "CCCD" */

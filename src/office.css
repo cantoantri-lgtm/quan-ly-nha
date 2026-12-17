@@ -344,3 +344,6 @@
   .cash-grid .c-act { grid-area: act; padding-top: 4px; }
   .cash-grid .c-act .btn.sm { margin-right: 4px; }
 }
+/* Khoá hoá đơn (SQL 179) */
+.inv-lock { display: block; padding: 8px 10px; border-radius: 10px; background: var(--today-bg); color: var(--today); }
+.inv-lock.open { background: var(--brand-soft); color: var(--brand); }

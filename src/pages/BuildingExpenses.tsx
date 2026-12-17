@@ -12,10 +12,10 @@ import { EXP_COLS, EXPENSE_CATS, expenseOptions, isAccrued, PAY_SOURCE, payWho, 
 /** Chi phí toà (trang quản lý toà): Sale / nhân sự phụ trách toà ghi khoản mình tự ứng tiền chi cho toà.
  *  Lập ĐNTT hoặc tạm ứng thì chọn các khoản này; kế toán chi xong → "Đã quyết toán" (SQL 091). */
 type Filter = "all" | SettleStatus;
-const FILTERS: [Filter, string][] = [["all", "Tất cả"], ["chua_quyet_toan", "Chưa quyết toán"], ["cho_quyet_toan", "Chờ quyết toán"], ["da_quyet_toan", "Đã quyết toán"]];
+const FILTERS: [Filter, string][] = [["all", "Tất cả"], ["chua_quyet_toan", "Chưa quyết toán"], ["cho_quyet_toan", "Chờ quyết toán"], ["cho_xac_nhan", "Chờ kế toán xác nhận"], ["da_quyet_toan", "Đã quyết toán"]];
 const ym = (iso: string) => iso.slice(0, 7);
 const shiftMonth = (m: string, n: number) => { const d = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
-const COLOR: Record<SettleStatus, string> = { chua_quyet_toan: "var(--danger)", cho_quyet_toan: "var(--today)", da_quyet_toan: "var(--s-done)" };
+const COLOR: Record<SettleStatus, string> = { chua_quyet_toan: "var(--danger)", cho_quyet_toan: "var(--today)", da_quyet_toan: "var(--s-done)", cho_xac_nhan: "var(--s-doing)" };
 
 /** Dùng làm trang riêng (/toa/:id/chi-phi) hoặc nhúng trong "Thu & chi toà nhà" (embedded) */
 export default function BuildingExpenses({ buildingId, embedded, range }: { buildingId?: string; embedded?: boolean; range?: DateRange } = {}) {
@@ -24,7 +24,8 @@ export default function BuildingExpenses({ buildingId, embedded, range }: { buil
   const { buildings, profile, people, isManager, isAccountant, isSupervisor, myBuildingIds, toast } = useSession();
   const payer = isManager || isAccountant;
   // Ghi "Chưa chi tiền" được: Quản lý, Kế toán, Giám sát của toà (giống expense_save, SQL 173)
-  const canAccrue = payer || (isSupervisor && myBuildingIds.includes(id));
+  // SQL 179: người phụ trách toà (sale, sale admin) chọn được cả 3 hình thức; "Công ty trả" của họ chờ kế toán xác nhận
+  const canAccrue = payer || isSupervisor || myBuildingIds.includes(id);
   const b = buildings.find((x: { id: string }) => x.id === id);
   const [month, setMonth] = useState(() => ym(todayVN()));
   const [rows, setRows] = useState<Expense[] | null>(null);
@@ -102,7 +103,7 @@ export default function BuildingExpenses({ buildingId, embedded, range }: { buil
               <tbody>
                 {[...shown].sort((a, b) => a.spent_on.localeCompare(b.spent_on) || a.created_at.localeCompare(b.created_at)).map((e, i) => {
                   const mine = e.paid_by === profile?.id;
-                  const canEdit = e.settle_status === "chua_quyet_toan" && (mine || payer);
+                  const canEdit = (e.settle_status === "chua_quyet_toan" && (mine || payer)) || (e.settle_status === "cho_xac_nhan" && (payer || e.created_by === profile?.id));
                   return (
                     <tr key={e.id}>
                       <td className="num c-no">{i + 1}</td>
@@ -144,7 +145,14 @@ export default function BuildingExpenses({ buildingId, embedded, range }: { buil
               <dt>Ghi lúc</dt><dd className="num">{new Date(view.created_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</dd>
             </dl>
             {view.request_id ? <Link className="btn secondary" to={`/van-phong/${view.request_id}`}>Xem đề nghị thanh toán</Link> : null}
-            {view.settle_status === "chua_quyet_toan" && (view.paid_by === profile?.id || payer) ? (
+            {view.settle_status === "cho_xac_nhan" && payer ? (
+              <button className="btn" onClick={async () => {
+                const { error } = await supabase.rpc("expense_confirm", { p_id: view.id });
+                if (error) { toast(friendlyError(error)); return; }
+                toast("Đã xác nhận công ty đã trả."); setView(null); load();
+              }}>Xác nhận công ty đã trả</button>
+            ) : null}
+            {(view.settle_status === "chua_quyet_toan" && (view.paid_by === profile?.id || payer)) || (view.settle_status === "cho_xac_nhan" && (payer || view.created_by === profile?.id)) ? (
               <div className="row"><button className="btn secondary" onClick={() => { setEdit(view); setView(null); }}>Sửa</button>
                 <button className="btn ghost danger-text" onClick={() => { const v = view; setView(null); del(v); }}>Xoá</button></div>
             ) : null}
@@ -182,7 +190,7 @@ function ExpenseSheet({ open, item, buildingId, payer, canAccrue, onClose, onDon
     setBusy(false);
   }
   const srcOpts = Object.fromEntries(Object.entries(PAY_SOURCE).filter(([k]) =>
-    k === "nhan_vien" || k === src || (k === "cong_ty" && payer) || (k === "chua_chi" && canAccrue))) as Record<PaySource, string>;
+    k === "nhan_vien" || k === src || ((k === "cong_ty" || k === "chua_chi") && canAccrue))) as Record<PaySource, string>;
   const catOpts = (EXPENSE_CATS as readonly string[]).includes(cat) ? expenseOptions : [...expenseOptions, [cat, cat] as const];
   return (
     <Sheet open={open} onClose={onClose} title={item ? "Sửa khoản chi" : "Ghi khoản chi toà"}>
@@ -195,12 +203,12 @@ function ExpenseSheet({ open, item, buildingId, payer, canAccrue, onClose, onDon
         <label className="field"><span>Nội dung</span><input id="ex-note" className="input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="VD: Đổ rác tháng 11, thay bóng đèn hành lang" /></label>
         {cat === "Tiền thuê nhà" ? <small className="muted">Tiền thuê theo hợp đồng tự vào sổ từ mục Chi phí &amp; thuê nhà. Nhập tay khoản này thì sổ và báo cáo dùng số nhập tay cho tháng đó, bỏ số tự động (không tính hai lần).</small> : null}
         {/* Hình thức chi: mọi người đều thấy; lựa chọn theo quyền (Công ty trả: Quản lý / Kế toán; Chưa chi tiền: thêm Giám sát toà) */}
-        {!item || item.settle_status === "chua_quyet_toan" ? (
+        {!item || item.settle_status === "chua_quyet_toan" || item.settle_status === "cho_xac_nhan" ? (
           <label className="field"><span>Hình thức chi tiền</span><Combo id="ex-src" value={src} options={srcOpts} onChange={setSrc} label="Hình thức chi tiền" />
-            <small className="muted">{src === "cong_ty" ? "Công ty đã trả: ghi luôn là Đã quyết toán."
+            <small className="muted">{src === "cong_ty" ? (payer ? "Công ty đã trả: ghi luôn là Đã quyết toán." : "Công ty đã trả thẳng cho nhà cung cấp: khoản ở trạng thái Chờ kế toán xác nhận, kế toán xác nhận xong mới là Đã quyết toán.")
               : src === "chua_chi" ? "Tính vào chi phí của toà trong tháng, chưa tính vào dòng tiền. Khi trả tiền thật, sửa khoản này và đổi hình thức."
               : "Người ghi là người ứng tiền, chờ quyết toán qua đề nghị thanh toán hoặc tạm ứng."}
-              {!payer ? " Khoản công ty trả thẳng cho nhà cung cấp: báo Kế toán ghi." : ""}</small></label>
+</small></label>
         ) : null}
         <button className="btn block" disabled={busy}>{busy ? "Đang lưu…" : "Lưu"}</button>
       </form>

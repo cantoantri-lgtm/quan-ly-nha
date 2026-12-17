@@ -19,6 +19,8 @@ type Invoice = {
   txn_ref: string | null; txn_at: string | null;   // mã giao dịch ngân hàng do SePay gửi (SQL 084)
   transfer_note: string | null;                    // nội dung chuyển khoản không dấu (SQL 087)
   lines: InvLine[] | null; vat_amount: number | null;
+  /** Khoá hoá đơn (SQL 179): sửa tự do trong ngày tạo; qua ngày phải được mở 24 giờ */
+  created_at?: string; unlock_until?: string | null; unlock_req_at?: string | null; unlock_req_note?: string | null;
   contracts: { rooms: { code: string } | null; tenants: { full_name: string; phone: string | null } | null } | null;
 };
 /** Một dòng hoá đơn: amount = giá đã gồm thuế; pre = tiền trước thuế; vat = tiền thuế; rate = % GTGT */
@@ -66,7 +68,7 @@ export default function Invoices({ buildingId, embedded, range }: { buildingId?:
 
   const load = useCallback(async () => {
     let q = supabase.from("invoices")
-      .select("id,contract_id,period,amount,due_date,status,collected_at,paid_via,pay_code,note,lines,vat_amount,txn_ref,txn_at,transfer_note,finalized_at, contracts(rooms(code), tenants(full_name,phone))")
+      .select("id,contract_id,period,amount,due_date,status,collected_at,paid_via,pay_code,note,lines,vat_amount,txn_ref,txn_at,transfer_note,finalized_at,created_at,unlock_until,unlock_req_at,unlock_req_note, contracts(rooms(code), tenants(full_name,phone))")
       .eq("building_id", id!).neq("status", "huy");
     q = range
       ? q.or(`and(period.gte.${range.from.slice(0, 8)}01,period.lte.${range.to.slice(0, 8)}01),and(collected_at.gte.${range.from},collected_at.lte.${range.to})`)
@@ -162,12 +164,18 @@ export default function Invoices({ buildingId, embedded, range }: { buildingId?:
 
 const fmtAmt = (n: number) => new Intl.NumberFormat("vi-VN").format(Math.round(n));
 
-type AdjCat = "so_dien" | "vao_giua_thang" | "tra_phong" | "thoa_thuan" | "tien_du" | "bo_sung_phi" | "khac";
-const ADJ_CATS: [AdjCat, string][] = [["so_dien", "Số điện"], ["vao_giua_thang", "Khách vào giữa tháng"], ["tra_phong", "Khách trả phòng"],
-  ["thoa_thuan", "Giá thoả thuận"], ["tien_du", "Trừ tiền dư tháng trước"], ["bo_sung_phi", "Bổ sung phí"], ["khac", "Khác"]];
+/** Hoá đơn sửa được: tạo trong hôm nay (giờ VN) hoặc đang được mở (SQL 179) */
+const vnDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+export function invoiceEditable(i: { created_at?: string; unlock_until?: string | null }) {
+  return (!!i.created_at && vnDay(i.created_at) === todayVN()) || (!!i.unlock_until && new Date(i.unlock_until) > new Date());
+}
 
 function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice; bank: PaySettings | null; canUndo: boolean; onClose: () => void; onChanged: () => void }) {
-  const { toast, isLeadUp, can } = useSession();
+  const { toast, isLeadUp, can, isManager, isAccountant } = useSession();
+  const editable = invoiceEditable(inv);
+  const canUnlock = isManager || isAccountant || isLeadUp;
+  const [asking, setAsking] = useState(false);
+  const [askWhy, setAskWhy] = useState("");
   // Hình thức thu khi ghi nhận tay (SQL 137): tiền mặt chỉ lead sale trở lên, hoặc quyền Sửa phòng trọ (SQL 150)
   const [via, setVia] = useState<"ck_tay" | "tien_mat">("ck_tay");
   const cashOk = isLeadUp || can("phong_tro", 2);
@@ -176,33 +184,23 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [fixing, setFixing] = useState(false);
-  // Form thu tiền: sửa số tiền phải thu khi app tính sai (SQL 100 invoice_adjust)
+  // Form thu tiền: thu đúng số trên hoá đơn; số khác thì sửa từng khoản trước (SQL 179 bỏ dòng điều chỉnh chung)
   const [collect, setCollect] = useState(false);
-  // Sửa số tiền từng khoản khi app tính sai (SQL 147): bắt buộc lý do, chỉ nội bộ xem
   const [editing, setEditing] = useState(false);
-  const [amtStr, setAmtStr] = useState(() => fmtAmt(inv.amount));
-  const [reason, setReason] = useState("");
-  // Nhóm lý do điều chỉnh (SQL 138): để thống kê; khách chỉ thấy tên nhóm, không thấy ghi chú
-  const [cat, setCat] = useState<AdjCat | "">("");
-  const autoTotal = (inv.lines ?? []).filter((l) => l.k !== "dieu_chinh").reduce((t, l) => t + Number(l.amount), 0);
-  const hasAdj = (inv.lines ?? []).some((l) => l.k === "dieu_chinh");
-  const amt = parseMoney(amtStr);
-  const changed = amt != null && Math.round(amt) !== Math.round(inv.amount);
-  useEffect(() => { setAmtStr(fmtAmt(inv.amount)); setReason(""); setCat(""); }, [inv.amount]);
-  const needWhy = () => (changed && !cat ? "Chọn lý do điều chỉnh." : null);
-
-  async function adjust(total: number, why: string, notify = true): Promise<boolean> {
-    const { error } = await supabase.rpc("invoice_adjust", { p_invoice: inv.id, p_total: total, p_reason: why, p_cat: cat || null, p_notify: notify });
-    if (error) { toast(friendlyError(error)); return false; }
-    return true;
-  }
-  async function updateQR() {
-    if (amt == null || amt < 0) { toast("Nhập số tiền thu."); return; }
-    const w = needWhy(); if (w) { toast(w); return; }
+  async function unlock() {
     setBusy(true);
-    const ok = changed ? await adjust(amt, reason.trim(), false) : true;
-    if (ok) await finalize();
-    else setBusy(false);
+    const { error } = await supabase.rpc("invoice_unlock", { p_invoice: inv.id });
+    setBusy(false);
+    if (error) { toast(friendlyError(error)); return; }
+    toast("Đã mở hoá đơn để sửa trong 24 giờ."); onChanged();
+  }
+  async function askUnlock() {
+    if (askWhy.trim().length < 5) { toast("Ghi lý do cần sửa (ít nhất 5 ký tự)."); return; }
+    setBusy(true);
+    const { error } = await supabase.rpc("invoice_request_unlock", { p_invoice: inv.id, p_note: askWhy.trim() });
+    setBusy(false);
+    if (error) { toast(friendlyError(error)); return; }
+    toast("Đã gửi Leader sale và Kế toán."); setAsking(false); setAskWhy(""); onChanged();
   }
   /** Chốt số tiền (SQL 139): khách thấy "đã chốt" thay cho "tạm tính", nhận thông báo kèm mã QR */
   async function finalize() {
@@ -212,22 +210,13 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
     if (error) { toast(friendlyError(error)); return; }
     toast("Đã chốt số tiền. Khách nhận thông báo và thấy mã QR trong app."); setCollect(false); onChanged();
   }
-  async function resetAuto() {
-    setBusy(true);
-    const ok = await adjust(autoTotal, "");
-    setBusy(false);
-    if (ok) { toast("Đã trả về số app tính."); onChanged(); }
-  }
   async function collectCash() {
-    if (amt == null || amt <= 0) { toast("Nhập số tiền thu."); return; }
-    const w = needWhy(); if (w) { toast(w); return; }
-    if (!window.confirm(`Xác nhận đã nhận ${vnd(amt)} ${viaText} phòng ${room(inv)}?`)) return;
+    if (!window.confirm(`Xác nhận đã nhận ${vnd(inv.amount)} ${viaText} phòng ${room(inv)}?`)) return;
     setBusy(true);
-    if (changed && !(await adjust(amt, reason.trim(), false))) { setBusy(false); return; }
     const { error } = await supabase.from("invoices").update({ status: "da_thu", paid_via: via }).eq("id", inv.id);
     setBusy(false);
     if (error) { toast(friendlyError(error)); return; }
-    toast(`Đã ghi nhận thu ${vnd(amt)} ${viaText}.`); setCollect(false); onChanged();
+    toast(`Đã ghi nhận thu ${vnd(inv.amount)} ${viaText}.`); setCollect(false); onChanged();
   }
 
   // Khách đang chuyển khoản: tự làm mới mỗi 10 giây để thấy "Đã thu" ngay khi tiền về
@@ -277,7 +266,26 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
           ) : <div className="error-box">{NO_BANK_MSG}</div>
         ) : null}
 
-        {inv.status === "chua_thu" ? (
+        {inv.status !== "huy" ? (
+          editable ? (
+            inv.unlock_until && new Date(inv.unlock_until) > new Date()
+              ? <small className="inv-lock open">Đang mở để sửa đến {fmtTime(inv.unlock_until)}, sau đó tự khoá.</small> : null
+          ) : (
+            <div className="inv-lock stack" style={{ gap: 6 }}>
+              <small>Hoá đơn đã khoá{inv.created_at ? ` (tạo ngày ${ddmm(vnDay(inv.created_at))})` : ""}: muốn sửa số tiền, sửa phiếu thu hoặc bỏ đánh dấu đã thu phải được mở.
+                {inv.unlock_req_at ? ` Đã xin mở lúc ${fmtTime(inv.unlock_req_at)}${inv.unlock_req_note ? `: ${inv.unlock_req_note}` : ""}.` : ""}</small>
+              {canUnlock ? <button type="button" className="btn secondary sm" disabled={busy} onClick={() => void unlock()}>Mở cho sửa 24 giờ</button>
+                : asking ? (
+                  <div className="row" style={{ gap: 6 }}>
+                    <input className="input" style={{ flex: "1 1 200px" }} maxLength={300} value={askWhy} onChange={(e) => setAskWhy(e.target.value)} placeholder="Lý do cần sửa, vd. khách trả phòng 10/12" autoFocus />
+                    <button type="button" className="btn sm" disabled={busy} onClick={() => void askUnlock()}>Gửi</button>
+                    <button type="button" className="btn ghost sm" onClick={() => setAsking(false)}>Huỷ</button>
+                  </div>
+                ) : <button type="button" className="btn ghost sm" onClick={() => setAsking(true)}>Xin mở để sửa</button>}
+            </div>
+          )
+        ) : null}
+        {inv.status === "chua_thu" && editable ? (
           editing
             ? <FixPaid inv={inv} paid={false} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); onChanged(); }} />
             : <div className="row" style={{ gap: 6 }}>
@@ -293,12 +301,6 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
                 ) : null}
               </div>
         ) : null}
-        {inv.status === "chua_thu" && hasAdj ? (
-          <div className="row small" style={{ justifyContent: "space-between", gap: 6 }}>
-            <span className="muted">App tính {vnd(autoTotal)}, đã điều chỉnh thành {vnd(inv.amount)}.</span>
-            <button type="button" className="btn ghost sm" disabled={busy} onClick={resetAuto}>Về số app tính</button>
-          </div>
-        ) : null}
         {inv.status === "chua_thu" ? (
           <div className="row small" style={{ justifyContent: "space-between", gap: 8 }}>
             {inv.finalized_at
@@ -311,32 +313,19 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
           collect ? (
             <div className="card stack" style={{ padding: 12, gap: 8, background: "var(--surface-2)" }}>
               <b>Thu tiền phòng {room(inv)}</b>
-              <label className="field"><span>Số tiền thu (đ)</span>
-                <input className="input num" inputMode="decimal" value={amtStr} onChange={(e) => setAmtStr(e.target.value)} autoFocus />
-                <small className="muted">{inv.lines?.length ? `App tính ${vnd(autoTotal)}${hasAdj ? `, hoá đơn đang là ${vnd(inv.amount)}` : ""}. ` : ""}Sửa nếu app tính sai.</small></label>
-              {changed ? (
-                <>
-                  <label className="field"><span>Lý do điều chỉnh *</span>
-                    <Combo id="inv-cat" value={cat} options={ADJ_CATS} onChange={setCat} placeholder="Chọn lý do" label="Lý do điều chỉnh" />
-                    <small className="muted">{amt != null ? `${amt > inv.amount ? "Tăng" : "Giảm"} ${vnd(Math.abs(amt - inv.amount))}. Khách chỉ thấy tên lý do. Kế toán và Quản lý nhận thông báo.` : ""}</small></label>
-                  <label className="field"><span>Ghi chú nội bộ</span>
-                    <input className="input" maxLength={110} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="VD: số đầu kỳ đúng 12340, khách vào 16/11" /></label>
-                </>
-              ) : null}
-              {changed && bank ? (
-                <button className="btn secondary block" disabled={busy} onClick={updateQR}>Chốt {amt != null ? vnd(amt) : ""} và gửi khách chuyển khoản</button>
-              ) : null}
+              <div className="row" style={{ justifyContent: "space-between" }}><span>Số tiền thu</span><b className="num">{vnd(inv.amount)}</b></div>
+              <small className="muted">Khách trả khác số này? Huỷ, bấm "Sửa chi tiết từng khoản" để sửa đúng khoản (phòng, điện, nước…) rồi mới ghi nhận đã thu.{editable ? "" : " Hoá đơn đã khoá nên phải xin mở trước."}</small>
               <label className="field"><span>Hình thức thu</span>
                 <Combo id="inv-via" value={via} options={VIA} onChange={setVia} label="Hình thức thu" />
                 {!cashOk ? <small className="muted">Thu tiền mặt do lead sale trở lên ghi nhận.</small> : null}</label>
-              <button className="btn block" disabled={busy || amt == null || amt <= 0} onClick={collectCash}>{busy ? "Đang lưu…" : `Xác nhận đã thu ${viaText}${amt != null ? ` ${vnd(amt)}` : ""}`}</button>
-              <button type="button" className="btn ghost sm" onClick={() => { setCollect(false); setAmtStr(fmtAmt(inv.amount)); setReason(""); setCat(""); }}>Huỷ</button>
+              <button className="btn block" disabled={busy} onClick={collectCash}>{busy ? "Đang lưu…" : `Xác nhận đã thu ${viaText} ${vnd(inv.amount)}`}</button>
+              <button type="button" className="btn ghost sm" onClick={() => setCollect(false)}>Huỷ</button>
             </div>
           ) : (
-            <button className="btn block" disabled={busy} onClick={() => setCollect(true)}>Ghi nhận đã thu / điều chỉnh số tiền</button>
+            <button className="btn block" disabled={busy} onClick={() => setCollect(true)}>Ghi nhận đã thu</button>
           )
-        ) : canUndo ? (
-          confirm ? (
+        ) : editable ? (
+          confirm && canUndo ? (
             <div className="row">
               <span className="small" style={{ flex: 1 }}>Bỏ đánh dấu đã thu?</span>
               <button className="btn secondary sm" onClick={() => setConfirm(false)}>Giữ nguyên</button>
@@ -347,7 +336,7 @@ function InvoiceSheet({ inv, bank, canUndo, onClose, onChanged }: { inv: Invoice
           ) : (
             <div className="row">
               <button className="btn secondary" onClick={() => setFixing(true)}>Sửa phiếu thu</button>
-              <button className="btn ghost" onClick={() => setConfirm(true)}>Bỏ đánh dấu đã thu</button>
+              {canUndo ? <button className="btn ghost" onClick={() => setConfirm(true)}>Bỏ đánh dấu đã thu</button> : null}
             </div>
           )
         ) : null}
@@ -492,7 +481,7 @@ function FixPaid({ inv, paid, onCancel, onSaved }: { inv: Invoice; paid: boolean
  *  không hiện tiền app tự tính, trước thuế, GTGT (anh Trí chốt 11/12/2026). */
 function PaidLines({ lines, amount, room: code, period }: { lines: InvLine[]; amount: number; room: string; period: string | null }) {
   const direct = !lines.some((l) => l.k === "dieu_chinh");
-  const items = direct ? lines.map((l) => ({ name: l.label + (l.detail ? ` (${l.detail})` : ""), gross: Number(l.amount) })) : invoiceItems({ collected_at: "", period, room_code: code, building_address: null, tenant_name: "", phone: null, id_number: null, id_type: null, id_address: null,
+  const items = direct ? lines.filter((l) => Number(l.amount) !== 0).map((l) => ({ name: l.label + (l.detail ? ` (${l.detail})` : ""), gross: Number(l.amount) })) : invoiceItems({ collected_at: "", period, room_code: code, building_address: null, tenant_name: "", phone: null, id_number: null, id_type: null, id_address: null,
     amount, content: "", lines: lines as unknown as VatLine[], paid_via: null }).filter((it) => it.gross > 0);
   return (
     <div className="dt-wrap">

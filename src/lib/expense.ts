@@ -11,9 +11,9 @@ export const expenseOptions = EXPENSE_CATS.map((c) => [c, c] as const);
 
 /* ---------- Khoản chi toà do nhân viên ứng tiền (SQL 091) ---------- */
 
-export type SettleStatus = "chua_quyet_toan" | "cho_quyet_toan" | "da_quyet_toan";
+export type SettleStatus = "chua_quyet_toan" | "cho_quyet_toan" | "da_quyet_toan" | "cho_xac_nhan";
 export const SETTLE_LABEL: Record<SettleStatus, string> = {
-  chua_quyet_toan: "Chưa quyết toán", cho_quyet_toan: "Chờ quyết toán", da_quyet_toan: "Đã quyết toán",
+  chua_quyet_toan: "Chưa quyết toán", cho_quyet_toan: "Chờ quyết toán", da_quyet_toan: "Đã quyết toán", cho_xac_nhan: "Chờ kế toán xác nhận",
 };
 export type PaySource = "nhan_vien" | "cong_ty" | "chua_chi";
 export const PAY_SOURCE: Record<PaySource, string> = {
@@ -25,10 +25,10 @@ export const payWho = (e: { pay_source?: string | null; paid_by: string | null }
   e.pay_source === "cong_ty" ? "Công ty trả" : e.pay_source === "chua_chi" ? "Chưa chi tiền" : name(e.paid_by);
 export type Expense = {
   id: string; building_id: string; spent_on: string; category: string; amount: number; note: string | null;
-  paid_by: string | null; pay_source: PaySource; settle_status: SettleStatus; request_id: string | null;
+  paid_by: string | null; pay_source: PaySource; settle_status: SettleStatus; request_id: string | null; created_by?: string | null;
   settled_at: string | null; settle_note: string | null; created_at: string;
 };
-export const EXP_COLS = "id,building_id,spent_on,category,amount,note,paid_by,pay_source,settle_status,request_id,settled_at,settle_note,created_at";
+export const EXP_COLS = "id,building_id,spent_on,category,amount,note,paid_by,pay_source,settle_status,request_id,settled_at,settle_note,created_at,created_by";
 
 export async function saveExpense(x: { id?: string | null; building: string; date: string; category: string; amount: number; note: string; source: PaySource }) {
   const { error } = await supabase.rpc("expense_save", {
