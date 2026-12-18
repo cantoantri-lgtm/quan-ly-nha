@@ -68,11 +68,7 @@ export default function RoomElec({ buildingId, roomId, roomCode }: { buildingId:
     try {
       const p = await uploadMeterPhoto(buildingId, f);
       setPhoto(p); setPhotoUrl(URL.createObjectURL(f));
-      setMsg("Đang đọc số trên đồng hồ…");
-      const { data, error } = await supabase.functions.invoke("doc-dong-ho", { body: { image: p.base64, mime: p.mime } });
-      const r = (data as { reading?: number | null } | null)?.reading;
-      if (!error && typeof r === "number") { setEnd(String(r)); setOcr(true); setMsg("Đã đọc số tự động vào ô Số cuối kỳ. Hãy so với ảnh rồi sửa nếu sai."); }
-      else setMsg("Chưa đọc được số tự động. Hãy nhập số cuối kỳ bằng tay.");
+      setOcr(false); setMsg("Đã lưu ảnh. Nhập số cuối kỳ bằng tay.");
     } catch (e) { setPhoto(null); setPhotoUrl(null); setMsg(""); setErr((e as Error).message); }
     setBusy(false);
   }
@@ -121,7 +117,7 @@ export default function RoomElec({ buildingId, roomId, roomCode }: { buildingId:
               <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(ev) => pick(ev.target.files?.[0])} />
               <button type="button" className="btn secondary" disabled={busy} onClick={() => fileRef.current?.click()}>
                 {photo || savedUrl ? "Chụp lại ảnh đồng hồ" : "Chụp ảnh đồng hồ"}</button>
-              <small className="muted">Bắt buộc mỗi lần lưu. Chụp rõ dãy số; app ghi giờ, vị trí lên ảnh và tự đọc số vào ô Số cuối kỳ.</small>
+              <small className="muted">Bắt buộc mỗi lần lưu. Chụp rõ dãy số; app ghi giờ, vị trí lên ảnh để lưu. Nhập số cuối kỳ bằng tay.</small>
             </div>
           ) : null}
           {msg ? <p className="small" role="status" style={{ margin: 0 }}>{msg}</p> : null}

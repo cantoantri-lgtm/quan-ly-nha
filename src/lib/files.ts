@@ -320,7 +320,7 @@ export function attachmentUrls(list: FeedbackAttachment[], size: "thumb" | "full
 // ---------- Ảnh đồng hồ điện nước của khách (dong-ho/<mã khách>/...) ----------
 export type MeterPhoto = { path: string; store: "r2" | "supabase"; thumb: boolean; mime: string; base64: string; geo: Geo; takenAt: string };
 
-/** Thu nhỏ ảnh, tải lên kho (R2, dự phòng Supabase) và trả lại ảnh dạng base64 nhỏ để đọc số tự động. Quyền do Postgres quyết định. */
+/** Thu nhỏ ảnh, tải lên kho (R2, dự phòng Supabase) và trả lại thông tin ảnh để lưu kèm số đồng hồ. Quyền do Postgres quyết định. */
 export async function uploadMeterPhoto(customerId: string, raw: File): Promise<MeterPhoto> {
   if (!raw.type.startsWith("image/")) throw new Error("Chỉ nhận ảnh.");
   const geo = await getGeo();

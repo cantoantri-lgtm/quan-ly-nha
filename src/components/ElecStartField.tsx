@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { supabase } from "../lib/supabase";
 import { fileUrls, uploadMeterPhoto, type MeterPhoto, type StoredFile } from "../lib/files";
 
-/** Số điện lúc khách nhận phòng: chụp ảnh đồng hồ (giờ, GPS, tự đọc số) và nhập số. Bắt buộc khi lập hợp đồng thuê tháng. */
+/** Số điện lúc khách nhận phòng: chụp ảnh đồng hồ để lưu (giờ, GPS) và nhập số bằng tay. Bắt buộc khi lập hợp đồng thuê tháng. */
 export type ElecStart = { reading: string; photo: MeterPhoto | null };
 export const emptyElecStart: ElecStart = { reading: "", photo: null };
 
@@ -44,12 +43,9 @@ export default function ElecStartField({ buildingId, value, onChange, idPrefix =
     try {
       const p = await uploadMeterPhoto(buildingId, f);
       setUrl(URL.createObjectURL(f));
-      setMsg("Đang đọc số trên đồng hồ…");
-      const { data, error } = await supabase.functions.invoke("doc-dong-ho", { body: { image: p.base64, mime: p.mime } });
-      const r = (data as { reading?: number | null } | null)?.reading;
-      const ok = !error && typeof r === "number";
-      onChange({ photo: p, reading: ok ? String(r) : value.reading });
-      setMsg(ok ? "Đã đọc số tự động. Hãy so với ảnh rồi sửa nếu sai." : "Chưa đọc được số tự động. Hãy nhập số bằng tay.");
+      // Ảnh chỉ để lưu làm bằng chứng; người dùng tự nhập số (bỏ AI đọc số, 18/12/2026)
+      onChange({ photo: p, reading: value.reading });
+      setMsg("Đã lưu ảnh. Nhập số trên đồng hồ vào ô bên dưới.");
     } catch (e) { setMsg((e as Error).message); }
     setBusy(false);
   }

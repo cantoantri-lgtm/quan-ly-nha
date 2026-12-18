@@ -250,13 +250,7 @@ function MeterSheet({ open, onClose, customerId, staff, kind, setKind, last, onD
     try {
       const p = await uploadMeterPhoto(customerId, f);
       setPhoto(p);
-      if (kind === "dien") {
-        setMsg("Đang đọc số trên đồng hồ…");
-        const { data, error } = await supabase.functions.invoke("doc-dong-ho", { body: { image: p.base64, mime: p.mime } });
-        const r = (data as { reading?: number | null } | null)?.reading;
-        if (!error && typeof r === "number") { setReading(String(r)); setOcr(r); setMsg("Đã đọc tự động. Hãy kiểm tra số với ảnh rồi sửa nếu sai."); }
-        else setMsg("Chưa đọc được số tự động. Hãy nhập số bằng tay.");
-      } else setMsg("Đã tải ảnh. Nhập số nước.");
+      setMsg(kind === "dien" ? "Đã lưu ảnh. Nhập số điện." : "Đã lưu ảnh. Nhập số nước.");
     } catch (e) { setPhoto(null); setMsg((e as Error).message); }
     setBusy(false);
   }
