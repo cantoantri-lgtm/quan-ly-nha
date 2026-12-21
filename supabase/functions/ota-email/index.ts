@@ -3,7 +3,8 @@
 // Các lệnh (POST JSON, luôn kèm "token"):
 //   {action:"check", ids:[gmail id…]}      → {need:[id chưa có]}   (để script chỉ gửi email mới)
 //   {action:"push", messages:[{id, date, from, subject, html, text}]} → lưu email gốc, đọc, cập nhật ota_bookings
-//   {action:"reparse"}                     → đọc lại toàn bộ email đã lưu (khi sửa bộ đọc)
+//   {action:"reparse", codes?:[mã…]}       → đọc lại email đã lưu (khi sửa bộ đọc); có codes thì chỉ các mã đó
+// SQL 182: email ezCloud nhiều phòng đọc đủ từng phòng (trước đây dừng ở "Ghi chú:" của phòng đầu).
 // SQL 168: còn đọc gợi ý cách thanh toán (pay_hint) và tin nhắn khách Booking.com / Trip.com (guest_msgs).
 // SQL 169: email Booking.com báo huỷ / khách xin huỷ miễn phí → huỷ đặt phòng (đơn lưu trú chưa nhận phòng huỷ theo).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -206,7 +207,7 @@ async function processRows(rows: Inbox[]) {
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
-  let body: { token?: string; action?: string; ids?: string[]; messages?: Msg[] };
+  let body: { token?: string; action?: string; ids?: string[]; messages?: Msg[]; codes?: string[] };
   try { body = await req.json(); } catch { return json({ error: "JSON không hợp lệ" }, 400); }
 
   const { data: conn } = await db.from("ota_connect").select("token").eq("id", 1).single();
@@ -247,7 +248,11 @@ Deno.serve(async (req) => {
     }
 
     if (body.action === "reparse") {
-      const { data, error } = await db.from("ota_inbox").select("gmail_id, received_at, sender, subject, body_html, body_text").order("received_at").limit(2000);
+      // codes: chỉ đọc lại email của các mã đặt phòng này (an toàn hơn đọc lại toàn bộ)
+      const codes = (body.codes ?? []).filter((x) => typeof x === "string" && /^[\w-]{3,60}$/.test(x)).slice(0, 100);
+      let q = db.from("ota_inbox").select("gmail_id, received_at, sender, subject, body_html, body_text").order("received_at").limit(2000);
+      if (codes.length) q = q.in("booking_code", codes);
+      const { data, error } = await q;
       if (error) throw error;
       return json({ ok: true, ...(await processRows((data ?? []) as Inbox[])) });
     }

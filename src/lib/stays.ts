@@ -9,7 +9,7 @@ export type Stay = {
   checkin: string; checkout: string; nights: number; amount: number; commission: number;
   pay_mode: PayMode; status: StayStatus; paid_status: "chua_thu" | "da_thu"; paid_at: string | null; paid_via: string | null;
   pay_code: string; note: string | null; history: { at: string; by: string; what: string }[]; created_at: string;
-  ota_booking_id?: string | null; checked_in_at?: string | null; checkin_done_at?: string | null; updated_at?: string;
+  ota_booking_id?: string | null; room_no?: number; checked_in_at?: string | null; checkin_done_at?: string | null; updated_at?: string;
 };
 export type StayRoom = { id: string; code: string; floor: number | null; room_type_id: string | null; room_type: string | null; status: string };
 export type StayType = { id: string; name: string; nightly_price: number | null; ota_names: string[] };

@@ -283,7 +283,7 @@ export function StaySheet({ stay: s, rooms, canOp, onClose, onChanged }: { stay:
     <Sheet open onClose={onClose} title={s.guest_name} wide>
       <div className="stack">
         <div className="card stack" style={{ padding: 12, gap: 4 }}>
-          <div className="row" style={{ justifyContent: "space-between" }}><b>{STATUS_LABEL[s.status]}</b><span className="muted small">{SRC_LABEL[s.source]}{s.ota_code ? ` · ${s.ota_code}` : ""}</span></div>
+          <div className="row" style={{ justifyContent: "space-between" }}><b>{STATUS_LABEL[s.status]}</b><span className="muted small">{SRC_LABEL[s.source]}{s.ota_code ? ` · ${s.ota_code}` : ""}{(s.room_no ?? 1) > 1 ? ` · phòng ${s.room_no}` : ""}</span></div>
           <div>{dow(s.checkin)} {ddmmyyyy(s.checkin)} → {dow(s.checkout)} {ddmmyyyy(s.checkout)} · <b>{s.nights} đêm</b> · {s.guests} khách</div>
           <div>{roomCode ? `Phòng ${roomCode}` : "Chưa xếp phòng"}{s.ota_room_type ? ` · OTA: ${s.ota_room_type}` : ""}</div>
           <div>Tiền phòng <b>{vnd(s.amount)}</b>{s.commission ? <span className="muted"> · hoa hồng OTA {vnd(s.commission)}</span> : null}</div>
@@ -648,7 +648,7 @@ function Payouts({ bid, rooms, onDone }: { bid: string; rooms: StayRoom[]; onDon
               <label key={s.id} className="card row" style={{ padding: 10, flexWrap: "nowrap", alignItems: "flex-start", gap: 10 }}>
                 <input type="checkbox" checked={pick.has(s.id)} onChange={() => toggle(s.id)} style={{ marginTop: 4 }} />
                 <span className="stack" style={{ gap: 2, flex: 1 }}>
-                  <span><b>{s.guest_name}</b> · {s.ota_code ?? s.pay_code}</span>
+                  <span><b>{s.guest_name}</b> · {s.ota_code ?? s.pay_code}{(s.room_no ?? 1) > 1 ? ` · phòng ${s.room_no}` : ""}</span>
                   <span className="small">{ddmm(s.checkin)} → {ddmm(s.checkout)} · {s.nights} đêm · {code(s.room_id) ? `P.${code(s.room_id)}` : "chưa xếp phòng"} · {STATUS_LABEL[s.status]}</span>
                   <span className="small">Giá khách trả <b>{vnd(Number(s.amount))}</b>{Number(s.commission) ? ` · hoa hồng email ${vnd(Number(s.commission))}` : ""}</span>
                 </span>

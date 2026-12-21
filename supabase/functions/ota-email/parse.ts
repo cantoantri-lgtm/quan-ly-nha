@@ -118,23 +118,31 @@ export function parseEzcloud(subject: string, html: string | null, text: string 
   // Chi tiết từng phòng
   const room_lines: RoomLine[] = [];
   const di = L.findIndex((l) => /^Chi tiết$/i.test(l));
-  const end = L.findIndex((l, i) => i > di && /^(Ghi chú\s*:|Tổng tạm tính)/i.test(l));
+  // Đơn nhiều phòng: mỗi phòng một khối "<loại phòng> / MÃ + GIÁ / khách / người lớn / các đêm / Ghi chú: …".
+  // Khối dừng ở "Tổng tạm tính" (không dừng ở "Ghi chú:" vì phòng nào cũng có, dừng ở đó sẽ mất các phòng sau).
+  const end = L.findIndex((l, i) => i > di && /^Tổng tạm tính/i.test(l));
   if (di >= 0) {
     const sec = L.slice(di + 1, end > di ? end : undefined);
     let cur: RoomLine | null = null;
+    let inNote = false;   // đang ở phần "Ghi chú:" của một phòng: bỏ qua tới mã phòng kế tiếp
     for (let i = 0; i < sec.length; i++) {
       const l = sec[i];
       const rc = l.match(/^([A-Z0-9_]{2,})\s*\+\s*(\S+)$/);
+      if (/^Ghi chú\s*:/i.test(l)) { inNote = true; continue; }
       if (rc) {
+        inNote = false;
         cur = { room_type: i > 0 ? sec[i - 1] : rc[1], room_code: rc[1], rate_plan: rc[2], guest: null, adults: null, children: null, infants: null, nights: [] };
         room_lines.push(cur);
         const g = sec[i + 1];
         if (g && !/Người lớn|tháng/i.test(g)) cur.guest = g;
         continue;
       }
-      if (!cur) continue;
+      if (!cur || inNote) continue;
       const pax = l.match(/Người lớn\s*(\d+).*?Trẻ em\s*(\d+)(?:.*?Em bé\s*(\d+))?/i);
       if (pax) { cur.adults = +pax[1]; cur.children = +pax[2]; cur.infants = pax[3] != null ? +pax[3] : null; continue; }
+      // ezCloud mới: mỗi số một dòng
+      const p1 = l.match(/^(Người lớn|Trẻ em|Em bé)\s*:?\s*(\d+)$/i);
+      if (p1) { const k = p1[1].toLowerCase(); if (k.startsWith("người")) cur.adults = +p1[2]; else if (k.startsWith("trẻ")) cur.children = +p1[2]; else cur.infants = +p1[2]; continue; }
       const nd = l.match(/^(\d{1,2})\s+tháng\s+(\d{1,2}),?\s*(\d{4})\b/i);
       if (nd) {
         let amt: number | null = null;

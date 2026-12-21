@@ -404,6 +404,7 @@ textarea.input { min-height: 84px; resize: vertical; line-height: 1.45; }
 .ota-pb-airbnb { border-left-color: var(--gc-hong); }
 .ota-pb-traveloka, .ota-pb-other { border-left-color: var(--gc-xam_xanh); }
 .ota-card { box-shadow: none; }
+.ota-slot { border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--surface-2); }
 .ota-guest { font-size: 19px; font-weight: 700; line-height: 1.25; color: var(--ink); overflow-wrap: anywhere; }
 .ota-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ota-fact { display: grid; gap: 2px; align-content: start; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; min-width: 0; }
