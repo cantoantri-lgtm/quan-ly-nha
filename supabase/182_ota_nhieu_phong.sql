@@ -100,7 +100,7 @@ begin
     elsif s.room_type_id is null and tid is not null then
       update public.stays set room_type_id = tid where id = s.id;
     end if;
-    if s.status in ('cho_xep', 'da_xep') and s.guests is distinct from sl.guests then
+    if n > 1 and s.status in ('cho_xep', 'da_xep') and s.guests is distinct from sl.guests then
       update public.stays set guests = sl.guests where id = s.id;
     end if;
     if tg_op = 'UPDATE' and new.pay_hint is not null and new.pay_hint is distinct from old.pay_hint
