@@ -59,7 +59,7 @@ export function htmlToText(html: string): string {
     });
 }
 
-const lines = (t: string) => t.split(/\r?\n/).map((l) => l.replace(/[ \t ]+/g, " ").trim()).filter(Boolean);
+const lines = (t: string) => t.split(/\r?\n/).map((l) => l.replace(/[ \t\u00a0]+/g, " ").trim()).filter(Boolean);
 const money = (s: string | undefined) => (s == null ? null : Number(s.replace(/[.,\s]/g, "")) || 0);
 const iso = (d: string, m: string, y: string) => `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
 const DAY = "(?:Thứ\\s+\\S+|Chủ\\s+Nhật|CN)";
