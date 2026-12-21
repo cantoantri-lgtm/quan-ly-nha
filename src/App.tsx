@@ -31,6 +31,7 @@ import TripPrint from "./pages/TripPrint";
 import FlowSettings from "./pages/FlowSettings";
 import PermSettings from "./pages/PermSettings";
 import Vendors from "./pages/Vendors";
+import Catalog from "./pages/Catalog";
 import { KeepAliveOutlet } from "./components/KeepAlive";
 import Projects from "./pages/Projects";
 import ProjectForm from "./pages/ProjectForm";
@@ -236,6 +237,7 @@ export default function App() {
         <Route path="khach-hang/:id" element={<CustomerInfo />} />
         <Route path="thu-tien-khach" element={<StaffPayments />} />
         <Route path="thu-chi-toa" element={<BuildingCash />} />
+        <Route path="danh-muc" element={<Catalog />} />
         <Route path="ghi-dien" element={<ElecEntry />} />
         <Route path="phan-anh" element={<FeedbackInbox />} />
         <Route path="phan-anh/:id" element={<FeedbackThread />} />

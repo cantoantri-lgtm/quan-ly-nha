@@ -174,7 +174,7 @@ export type AppItem = { to: string; label: string; icon: JSX.Element; n?: number
 
 /** Nhóm chức năng theo vai trò: dùng cho bảng Apps (điện thoại) và thanh menu xổ xuống (PC). Quyền thật vẫn chặn ở CSDL. */
 export function useMenuGroups(): { title: string; menu: string; items: AppItem[] }[] {
-  const { unread, pendingApprovals, isManager, isApprover, isCollaborator, isCustomer, isFlowAdmin, can, isPermEditor } = useSession();
+  const { unread, pendingApprovals, isManager, isAccountant, isApprover, isCollaborator, isCustomer, isFlowAdmin, can, isPermEditor } = useSession();
   const apps: AppItem[] = isCustomer ? [
     { to: "/phong-trong", label: "Phòng trống", icon: Icon.building },
     { to: "/ban-do", label: "Bản đồ toà nhà", icon: Icon.map },
@@ -196,6 +196,7 @@ export function useMenuGroups(): { title: string; menu: string; items: AppItem[]
       ...(can("bao_cao") ? [{ to: "/bao-cao", label: "Báo cáo", icon: Icon.chart }] : []),
       ...(can("bao_cao_ai") ? [{ to: "/bao-cao-ai", label: "Báo cáo AI", icon: Icon.spark }] : []),
       ...(isManager ? [{ to: "/quan-tri", label: "Tổng quan quản trị", icon: Icon.gear }] : []),
+      ...(isManager || isAccountant ? [{ to: "/danh-muc", label: "Danh mục thu chi", icon: Icon.money }] : []),
       ...(can("website") ? [{ to: "/cai-dat-website", label: "Cài đặt website", icon: Icon.map }] : []),
       ...(isFlowAdmin ? [{ to: "/van-phong/luong-duyet", label: "Luồng phê duyệt", icon: Icon.org }] : []),
       ...(isPermEditor ? [{ to: "/phan-quyen", label: "Phân quyền", icon: Icon.gear }] : []),

@@ -6,8 +6,9 @@ import { ddmmyyyy, todayVN, type DateRange, rangeLabel } from "../lib/dates";
 import { parseMoney, vnd } from "../lib/money";
 import { Combo, Empty, Sheet, TopBar } from "../components/ui";
 import "../office.css";
-import { EXP_COLS, EXPENSE_CATS, expenseOptions, isAccrued, PAY_SOURCE, payWho, saveExpense, SETTLE_LABEL,
+import { EXP_COLS, isAccrued, PAY_SOURCE, payWho, saveExpense, SETTLE_LABEL,
   type Expense, type PaySource, type SettleStatus } from "../lib/expense";
+import { useCatalog } from "../lib/catalog";
 
 /** Chi phí toà (trang quản lý toà): Sale / nhân sự phụ trách toà ghi khoản mình tự ứng tiền chi cho toà.
  *  Lập ĐNTT hoặc tạm ứng thì chọn các khoản này; kế toán chi xong → "Đã quyết toán" (SQL 091). */
@@ -167,6 +168,7 @@ function ExpenseSheet({ open, item, buildingId, payer, canAccrue, onClose, onDon
   open: boolean; item: Expense | null; buildingId: string; payer: boolean; canAccrue: boolean; onClose: () => void; onDone: () => void;
 }) {
   const { toast } = useSession();
+  const catalog = useCatalog("khoan_chi");
   const [d, setD] = useState(todayVN());
   const [cat, setCat] = useState<string>("Khác");
   const [amt, setAmt] = useState("");
@@ -191,7 +193,7 @@ function ExpenseSheet({ open, item, buildingId, payer, canAccrue, onClose, onDon
   }
   const srcOpts = Object.fromEntries(Object.entries(PAY_SOURCE).filter(([k]) =>
     k === "nhan_vien" || k === src || ((k === "cong_ty" || k === "chua_chi") && canAccrue))) as Record<PaySource, string>;
-  const catOpts = (EXPENSE_CATS as readonly string[]).includes(cat) ? expenseOptions : [...expenseOptions, [cat, cat] as const];
+  const catOpts = catalog.options(cat);
   return (
     <Sheet open={open} onClose={onClose} title={item ? "Sửa khoản chi" : "Ghi khoản chi toà"}>
       <form className="stack" onSubmit={submit}>

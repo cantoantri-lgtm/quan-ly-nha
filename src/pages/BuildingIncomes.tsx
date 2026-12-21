@@ -6,7 +6,8 @@ import { ddmmyyyy, monthRange, rangeLabel, todayVN, type DateRange } from "../li
 import { parseMoney, vnd } from "../lib/money";
 import { Combo, Empty, Sheet, TopBar } from "../components/ui";
 import "../office.css";
-import { HANDOVER_LABEL, INC_COLS, INCOME_METHOD, INCOME_RATES, incomeDefaultRate, OTHER_INCOME_CATS, otherIncomeOptions, saveIncome,
+import { useCatalog } from "../lib/catalog";
+import { HANDOVER_LABEL, INC_COLS, INCOME_METHOD, INCOME_RATES, saveIncome,
   type Handover, type IncomeMethod, type OtherIncome } from "../lib/income";
 
 /** Thu khác của toà (ngoài tiền phòng): gửi xe vãng lai, giặt sấy, bán phế liệu, đền bù… (SQL 099).
@@ -155,6 +156,8 @@ function IncomeSheet({ open, item, buildingId, onClose, onDone }: {
   open: boolean; item: OtherIncome | null; buildingId: string; onClose: () => void; onDone: () => void;
 }) {
   const { toast } = useSession();
+  const catalog = useCatalog("thu_khac");
+  const incomeDefaultRate = catalog.defaultRate;
   const [d, setD] = useState(todayVN());
   const [cat, setCat] = useState<string>("Gửi xe vãng lai");
   const [amt, setAmt] = useState("");
@@ -182,7 +185,7 @@ function IncomeSheet({ open, item, buildingId, onClose, onDone }: {
     } catch (ex) { toast((ex as Error).message); }
     setBusy(false);
   }
-  const catOpts = (OTHER_INCOME_CATS as readonly string[]).includes(cat) ? otherIncomeOptions : [...otherIncomeOptions, [cat, cat] as const];
+  const catOpts = catalog.options(cat);
   return (
     <Sheet open={open} onClose={onClose} title={item ? "Sửa khoản thu" : "Ghi khoản thu khác"}>
       <form className="stack" onSubmit={submit}>
@@ -214,7 +217,8 @@ function IncomeSheet({ open, item, buildingId, onClose, onDone }: {
               setPre(a2 != null && e.target.value.trim() ? String(Math.round(a2 / (1 + rate / 100))) : "");
             }} required /></label>
         </div>
-        {cat === "Tiền cọc" ? <small className="muted">Tiền cọc không tính doanh thu, báo cáo ghi vào cột tiền cọc.</small> : null}
+        {catalog.group(cat) === "coc" ? <small className="muted">Tiền cọc không tính doanh thu, báo cáo ghi vào cột tiền cọc.</small>
+          : catalog.group(cat) === "dem" ? <small className="muted">Báo cáo ghi vào cột Thuê đêm, cùng doanh thu lưu trú qua ngày.</small> : null}
         <label className="field"><span>Nội dung</span><input id="in-note" className="input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="VD: Gửi xe khách vãng lai 3 ngày, bán thùng giấy" /></label>
         <label className="field"><span>Người nộp tiền (không bắt buộc)</span><input id="in-payer" className="input" maxLength={100} value={payerName} onChange={(e) => setPayerName(e.target.value)} placeholder="VD: Khách phòng 201, vựa phế liệu" /></label>
         <label className="field"><span>Hình thức</span><Combo id="in-method" value={method} options={methodOpts} onChange={setMethod} label="Hình thức" />

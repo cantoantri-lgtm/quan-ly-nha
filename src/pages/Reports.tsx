@@ -5,7 +5,8 @@ import { useSession } from "../lib/session";
 import { todayVN } from "../lib/dates";
 import { parseMoney, vnd } from "../lib/money";
 import { Combo, Empty, Sheet, TopBar } from "../components/ui";
-import { EXPENSE_CATS, expenseOptions, SETTLE_LABEL, type SettleStatus } from "../lib/expense";
+import { SETTLE_LABEL, type SettleStatus } from "../lib/expense";
+import { useCatalog } from "../lib/catalog";
 import LedgerTab from "../components/LedgerTab";
 import MonthCloseTab from "../components/MonthCloseTab";
 import ReconcileTab from "../components/ReconcileTab";
@@ -499,6 +500,7 @@ function CostTab() {
 
 function ExpSheet({ open, item, onClose, onDone }: { open: boolean; item: Exp | null; onClose: () => void; onDone: () => void }) {
   const { buildings, toast } = useSession();
+  const catalog = useCatalog("khoan_chi");
   const [f, setF] = useState({ b: "", d: todayVN(), c: "Điện", amt: "", note: "" });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -525,7 +527,7 @@ function ExpSheet({ open, item, onClose, onDone }: { open: boolean; item: Exp | 
         <div className="row" style={{ flexWrap: "nowrap", gap: 8 }}>
           <label className="field" style={{ flex: 1 }}><span>Ngày chi</span><input className="input" type="date" value={f.d} onChange={(e) => setF({ ...f, d: e.target.value })} /></label>
           <label className="field" style={{ flex: 1 }}><span>Khoản chi</span>
-            <Combo id="exp-cat" value={f.c} options={(EXPENSE_CATS as readonly string[]).includes(f.c) ? expenseOptions : [...expenseOptions, [f.c, f.c] as const]} onChange={(c) => setF({ ...f, c })} label="Khoản chi" /></label>
+            <Combo id="exp-cat" value={f.c} options={catalog.options(f.c)} onChange={(c) => setF({ ...f, c })} label="Khoản chi" /></label>
         </div>
         <label className="field"><span>Số tiền (đ) *</span><input className="input" inputMode="decimal" value={f.amt} onChange={(e) => setF({ ...f, amt: e.target.value })} required /></label>
         <label className="field"><span>Ghi chú</span><input className="input" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} maxLength={300} /></label>

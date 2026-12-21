@@ -1,4 +1,5 @@
 import { paidViaLabel } from "./money";
+import { loadCatalog } from "./catalog";
 import { supabase } from "./supabase";
 import { addDaysISO, rangeLabel, type DateRange } from "./dates";
 import { saveWorkbook } from "./xlsx";
@@ -53,7 +54,13 @@ export async function exportCashbook(b: { id: string; code: string; name: string
     if (c.lines?.length) c.lines.forEach((l) => add(thu, billCat(l.label), Number(l.amount)));
     else add(thu, BILL_CAT[c.kind] ?? "Khác", Number(c.amount));
   }
-  others.forEach((x) => add(thu, x.category, x.amount));   // thu khác (SQL 099): mỗi khoản một dòng theo tên khoản
+  // thu khác (SQL 099): mỗi khoản một dòng theo tên khoản; khoản thuộc nhóm Thuê đêm / Tiền cọc gộp vào dòng đó (danh mục SQL 181)
+  const catalog = await loadCatalog();
+  const rowOf = (name: string) => {
+    const g = catalog.find((c) => c.kind === "thu_khac" && c.name.toLowerCase() === name.trim().toLowerCase())?.report_group;
+    return g === "dem" ? "Thuê đêm" : g === "coc" ? "Tiền cọc" : name;
+  };
+  others.forEach((x) => add(thu, rowOf(x.category), x.amount));
   exps.forEach((e) => add(chi, e.category, e.amount));
 
   const { Workbook } = await import("exceljs");

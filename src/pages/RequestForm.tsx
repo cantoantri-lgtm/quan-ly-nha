@@ -12,7 +12,8 @@ import { CostGrid, LegGrid } from "../components/TripGrids";
 import { TRIP_TYPE, VISA_TYPE, costFilled, costFromRow, costTotal, emptyCost, emptyLeg, legFromRow, loadTrip, saveTrip, type CostDraft, type LegDraft } from "../lib/trip";
 import { LEVEL_SHORT } from "../lib/org";
 import { Icon, TopBar, Combo } from "../components/ui";
-import { expenseOptions, linkExpenses, loadMyOpenExpenses, type Expense } from "../lib/expense";
+import { linkExpenses, loadMyOpenExpenses, type Expense } from "../lib/expense";
+import { useCatalog } from "../lib/catalog";
 import { LinkFromNote, useLinkFrom } from "../components/RelatedPanel";
 import { addLink } from "../lib/links";
 import { ChainPreview } from "../components/ApprovalChain";
@@ -52,7 +53,8 @@ export default function RequestForm() {
   const [payee, setPayee] = useState("");
   const [bank, setBank] = useState("");
   const [buildingId, setBuildingId] = useState("");
-  const [expCat, setExpCat] = useState("");   // khoản chi của toà (SQL 090), chỉ ĐNTT / tạm ứng gắn toà
+  const [expCat, setExpCat] = useState("");
+  const expCatalog = useCatalog("khoan_chi");   // khoản chi của toà (SQL 090), chỉ ĐNTT / tạm ứng gắn toà
   // Khoản chi toà mình đã tự ứng tiền (SQL 091), chọn để quyết toán qua đề nghị này
   const [myExps, setMyExps] = useState<Expense[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
@@ -531,7 +533,7 @@ export default function RequestForm() {
       </select></label>
       {isMoney && buildingId ? (
         <label className="field"><span>Khoản chi của toà</span>
-          <Combo id="rq-expcat" value={expCat} options={expenseOptions} onChange={setExpCat} placeholder="— Chọn khoản chi —" label="Khoản chi của toà" />
+          <Combo id="rq-expcat" value={expCat} options={expCatalog.options(expCat)} onChange={setExpCat} placeholder="— Chọn khoản chi —" label="Khoản chi của toà" />
           <small className="muted">Khoản này vào sổ thu chi của toà khi được duyệt (VD: Hoa hồng môi giới, Thưởng nóng, Rác).</small></label>
       ) : null}
     </>
