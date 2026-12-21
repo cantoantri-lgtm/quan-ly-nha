@@ -96,9 +96,12 @@ begin
       where id = s.id;
     end if;
     if s.status in ('cho_xep', 'da_xep') and sl.room_type is not null and s.ota_room_type is distinct from sl.room_type then
-      update public.stays set ota_room_type = sl.room_type, room_type_id = coalesce(tid, room_type_id), guests = sl.guests where id = s.id;
+      update public.stays set ota_room_type = sl.room_type, room_type_id = coalesce(tid, room_type_id) where id = s.id;
     elsif s.room_type_id is null and tid is not null then
       update public.stays set room_type_id = tid where id = s.id;
+    end if;
+    if s.status in ('cho_xep', 'da_xep') and s.guests is distinct from sl.guests then
+      update public.stays set guests = sl.guests where id = s.id;
     end if;
     if tg_op = 'UPDATE' and new.pay_hint is not null and new.pay_hint is distinct from old.pay_hint
        and s.status in ('cho_xep', 'da_xep') and s.paid_status = 'chua_thu' and s.pay_mode is distinct from new.pay_hint then
