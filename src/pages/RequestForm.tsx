@@ -190,8 +190,17 @@ export default function RequestForm() {
     });
   }, [kind]);   // eslint-disable-line react-hooks/exhaustive-deps
   function applyPurchase(x: PurchasePick) {
-    setReason((v) => v || `Thanh toán theo đề nghị mua hàng ${x.doc_no ?? ""}: ${x.reason}`.trim());
+    // Đơn mua hàng (SQL 183): điền sẵn NCC, tài khoản, số tiền = giá trị đã nhận đạt − đã đề nghị thanh toán (sửa được khi trả trước)
+    setReason((v) => v || `Thanh toán đơn mua hàng ${x.doc_no ?? ""} · ${x.vendor_name ?? x.payee ?? ""}`.trim());
     if (x.payee) setPayee((v) => v || x.payee!);
+    if (x.bank_info) { setBank((v) => v || x.bank_info!); setPayMethod("chuyen_khoan"); }
+    setPayType("nha_cung_cap");
+    const due = Math.max(0, Number(x.received_value) - Number(x.paid) - Number(x.pending));
+    setLines((ls) => (ls.length <= 1 && !ls[0]?.amount?.trim() ? [{
+      ...emptyLine(),
+      description: `Đơn mua hàng ${x.doc_no ?? ""}${x.tax_code ? ` · MST NCC ${x.tax_code}` : ""}${due ? " · phần đã nhận hàng" : " · trả trước"}`,
+      amount: due ? new Intl.NumberFormat("vi-VN").format(due) : "",
+    }] : ls));
     if (x.loa_id) setLoaId((v) => v || x.loa_id!);
     if (x.building_id) setBuildingId((v) => v || x.building_id!);
     if (x.project_id) { setProjectId((v) => v || x.project_id!); if (x.project_item_id) setProjectItemId((v) => v || x.project_item_id!); }
@@ -206,6 +215,7 @@ export default function RequestForm() {
       const r = data as Req | null;
       if (!r) { nav("/van-phong", { replace: true }); return; }
       if (r.kind === "loa") { nav(`/van-phong/loa/${r.id}/sua`, { replace: true }); return; }
+      if (r.kind === "don_mua_hang") { nav(`/van-phong/don-mua-hang/${r.id}/sua`, { replace: true }); return; }
       if (!isEditableStatus(r.status)) { toast("Đề nghị đang trong quá trình duyệt nên chưa sửa được."); nav(`/van-phong/${r.id}`, { replace: true }); return; }
       setKind(r.kind); setSubType(r.sub_type ?? ""); setSpan(r.span ?? "ca_ngay");
       setStart(r.start_date); setEnd(r.end_date ?? r.start_date);
@@ -453,18 +463,18 @@ export default function RequestForm() {
   const total = isPay ? tot.net : isBuy ? pTotal(pLines) : parseMoney(amount);
   const pPick = purchases?.find((x) => x.id === purchaseId) ?? null;
   const PurchaseField = isPay && (purchases?.length || purchaseId) ? (
-    <label className="field dn-span3"><span>Đề nghị mua hàng <small className="muted" style={{ fontWeight: 400 }}>· tham chiếu, không bắt buộc</small></span>
+    <label className="field dn-span3"><span>Theo đơn mua hàng <small className="muted" style={{ fontWeight: 400 }}>· tham chiếu, không bắt buộc</small></span>
       <select id="rq-purchase" className="input" value={purchaseId} onChange={(e) => {
         setPurchaseId(e.target.value);
         const x = purchases?.find((p) => p.id === e.target.value); if (x) applyPurchase(x);
       }}>
-        <option value="">Không theo đề nghị mua hàng</option>
-        {(purchases ?? []).map((x) => <option key={x.id} value={x.id}>{x.doc_no ?? "MH"} · {x.reason.slice(0, 60)} · {vnd(x.amount)}</option>)}
-        {purchaseId && !pPick ? <option value={purchaseId}>Đề nghị mua hàng đang gắn</option> : null}
+        <option value="">Không theo đơn mua hàng</option>
+        {(purchases ?? []).map((x) => <option key={x.id} value={x.id}>{x.doc_no ?? "DH"} · {(x.vendor_name ?? x.payee ?? "").slice(0, 40)} · {vnd(x.amount)}</option>)}
+        {purchaseId && !pPick ? <option value={purchaseId}>Đơn mua hàng đang gắn</option> : null}
       </select>
       {pPick ? <small className={pPick.paid + pPick.pending + (total ?? 0) > pPick.amount ? "err-text" : "muted"}>
-        Duyệt mua {vnd(pPick.amount)} · đã duyệt chi {vnd(pPick.paid)}{pPick.pending ? ` · đang chờ duyệt ${vnd(pPick.pending)}` : ""} · còn {vnd(pPick.amount - pPick.paid - pPick.pending)}
-        {pPick.paid + pPick.pending + (total ?? 0) > pPick.amount ? " · đề nghị này vượt số đã duyệt mua" : ""}</small> : null}
+        Đơn {vnd(pPick.amount)} · đã nhận đạt {vnd(pPick.received_value)} · đã duyệt chi {vnd(pPick.paid)}{pPick.pending ? ` · đang chờ duyệt ${vnd(pPick.pending)}` : ""} · còn {vnd(pPick.amount - pPick.paid - pPick.pending)}
+        {pPick.paid + pPick.pending + (total ?? 0) > pPick.amount ? " · đề nghị này vượt giá trị đơn" : pPick.paid + pPick.pending + (total ?? 0) > pPick.received_value ? " · có phần trả trước khi nhận hàng" : ""}</small> : null}
     </label>
   ) : null;
   const others = people.filter((p) => p.is_active && p.id !== profile?.id);
@@ -753,7 +763,7 @@ export default function RequestForm() {
               </section>
               <section className="card dn-sec">
                 <PurchaseGrid rows={pLines} setRows={setPLines} />
-                <p className="muted small" style={{ margin: 0 }}>Đơn giá dự kiến theo giá thị trường. Quy trình: (1) Leader, Trưởng phòng duyệt nhu cầu. (2) Người mua hàng lấy báo giá các nhà cung cấp, chọn NCC. (3) Kế toán, Giám đốc duyệt NCC & giá. Duyệt xong mới lập đề nghị thanh toán theo phiếu này.</p>
+                <p className="muted small" style={{ margin: 0 }}>Đơn giá dự kiến theo giá thị trường. Quy trình: (1) Leader, Trưởng phòng duyệt. (2) Nhân viên mua hàng lập đơn mua hàng, Trưởng phòng duyệt đơn. (3) Người nhận ở công trường nghiệm thu từng món. (4) Đề nghị thanh toán theo đơn mua hàng.</p>
               </section>
               {!editing ? (
                 <section className="card dn-sec">

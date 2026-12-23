@@ -26,6 +26,8 @@ type Ctx = {
   isCollaborator: boolean;
   /** Khách hàng: xem phòng trống (không hoa hồng) và gửi phản ánh */
   isCustomer: boolean;
+  /** Nhà thầu phụ (SQL 183): chỉ có mục Nhận hàng */
+  isContractor: boolean;
   /** Dòng của tôi trong cơ cấu tổ chức (nếu đã được gán) */
   myStaff: Staff | null;
   /** Có thể đứng trong chuỗi duyệt: Leader, Trưởng phòng trở lên, hoặc giữ nhiệm vụ Nhân sự/Kế toán/Giám đốc */
@@ -147,7 +149,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => { supabase.removeChannel(ch); window.removeEventListener("focus", onFocus); };
   }, [session?.user?.id, profile?.is_active, refreshUnread, toast]);
 
-  const people = useMemo(() => allPeople.filter((x) => x.role !== "cong_tac_vien" && x.role !== "khach_hang"), [allPeople]);
+  const people = useMemo(() => allPeople.filter((x) => x.role !== "cong_tac_vien" && x.role !== "khach_hang" && x.role !== "nha_thau"), [allPeople]);
   const can = useCallback((f: PermFeature, level: 1 | 2 = 1) => (mp.perms?.[f] ?? 0) >= level, [mp]);
   const value = useMemo<Ctx>(() => ({
     session, profile, buildings, people, allPeople, myBuildingIds, loading, unread, pendingApprovals, refreshUnread, reloadBase, toast, toastMsg,
@@ -155,6 +157,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     isSupervisor: profile?.role === "giam_sat",
     isCollaborator: profile?.role === "cong_tac_vien",
     isCustomer: profile?.role === "khach_hang",
+    isContractor: profile?.role === "nha_thau",
     myStaff,
     isApprover: !!myStaff && (myStaff.is_leader || !!myStaff.duty || (myStaff.level ?? 0) >= 3),
     isLeadUp: profile?.role === "quan_ly" || profile?.role === "giam_sat" || (!!myStaff && profile?.role === "nhan_vien" && (myStaff.is_leader || (myStaff.level ?? 0) >= 2)),

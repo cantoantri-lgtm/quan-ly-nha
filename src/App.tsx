@@ -31,6 +31,9 @@ import TripPrint from "./pages/TripPrint";
 import FlowSettings from "./pages/FlowSettings";
 import PermSettings from "./pages/PermSettings";
 import Vendors from "./pages/Vendors";
+import PurchaseOrderForm from "./pages/PurchaseOrderForm";
+import PurchaseOrderPrint from "./pages/PurchaseOrderPrint";
+import { ReceiveDetail, ReceiveList } from "./pages/PurchaseReceive";
 import Catalog from "./pages/Catalog";
 import { KeepAliveOutlet } from "./components/KeepAlive";
 import Projects from "./pages/Projects";
@@ -108,7 +111,7 @@ function ManagerOnly() {
 }
 
 export default function App() {
-  const { session, profile, loading, isCollaborator, isCustomer } = useSession();
+  const { session, profile, loading, isCollaborator, isCustomer, isContractor } = useSession();
   const loc = useLocation();
 
   // Website phòng trống: ai cũng xem được, kể cả chưa đăng nhập
@@ -130,6 +133,21 @@ export default function App() {
     );
   }
   if (!isCollaborator && session.user.user_metadata?.must_change_password) return <><ChangePassword forced /><Toast /></>;
+
+  // Nhà thầu phụ (SQL 183): chỉ nhận hàng theo đơn mua hàng, thông báo, tài khoản
+  if (isContractor) {
+    return (
+      <Routes>
+        <Route element={<Shell />}>
+          <Route path="nhan-hang" element={<ReceiveList />} />
+          <Route path="nhan-hang/:id" element={<ReceiveDetail />} />
+          <Route path="thong-bao" element={<Notifications />} />
+          <Route path="tai-khoan" element={<Account />} />
+          <Route path="*" element={<Navigate to="/nhan-hang" replace />} />
+        </Route>
+      </Routes>
+    );
+  }
 
   // Khách hàng: phòng trống, bản đồ, phản ánh, thông báo, tài khoản
   if (isCustomer) {
@@ -205,9 +223,14 @@ export default function App() {
         <Route path="van-phong/moi/:kind" element={<RequestForm />} />
         <Route path="van-phong/loa/moi" element={<LoaForm />} />
         <Route path="van-phong/loa/:id/sua" element={<LoaForm />} />
+        <Route path="van-phong/don-mua-hang/moi" element={<PurchaseOrderForm />} />
+        <Route path="van-phong/don-mua-hang/:id/sua" element={<PurchaseOrderForm />} />
+        <Route path="nhan-hang" element={<ReceiveList />} />
+        <Route path="nhan-hang/:id" element={<ReceiveDetail />} />
         <Route path="van-phong/:id" element={<RequestDetail />} />
         <Route path="van-phong/:id/sua" element={<RequestForm />} />
         <Route path="van-phong/:id/in" element={<RequestPrint />} />
+        <Route path="van-phong/:id/in-don" element={<PurchaseOrderPrint />} />
         <Route path="van-phong/:id/in-cong-tac/:mau" element={<TripPrint />} />
         <Route path="to-chuc" element={<Org />} />
         <Route element={<Perm f="bao_cao" />}>

@@ -17,6 +17,7 @@ import { CostGrid, CostTable, LegGrid, LegTable } from "../components/TripGrids"
 import { TRIP_TYPE, VISA_TYPE, costFilled, costFromRow, costTotal, emptyCost, emptyLeg, legFilled, legFromRow, loadTrip, saveTrip, type CostDraft, type LegDraft, type TripCost, type TripLeg } from "../lib/trip";
 import { PurchaseTable } from "../components/PurchaseGrid";
 import { PurchaseQuotes } from "../components/PurchaseQuotes";
+import { BuyOrders, PurchaseOrderPanel } from "../components/PurchaseOrderPanel";
 import { loadPLines, type PLine } from "../lib/purchase";
 import { SETTLE_LABEL, type SettleStatus } from "../lib/expense";
 import "../office.css";
@@ -51,7 +52,7 @@ export default function RequestDetail() {
   const [pLines, setPLines] = useState<PLine[]>([]);
   const [canQuote, setCanQuote] = useState(false);
   const [prPays, setPrPays] = useState<{ id: string; doc_no: string | null; reason: string | null; amount: number; status: string; requester_name: string | null; created_at: string; can_open: boolean }[]>([]);
-  const [prOf, setPrOf] = useState<{ id: string; doc_no: string | null; reason: string; amount: number } | null>(null);
+  const [prOf, setPrOf] = useState<{ id: string; doc_no: string | null; reason: string; amount: number; kind?: string } | null>(null);
 
   const load = useCallback(async () => {
     const [{ data }, st] = await Promise.all([
@@ -84,7 +85,7 @@ export default function RequestDetail() {
       setPLines(pl); setPrPays((lk.data ?? []) as typeof prPays); setCanQuote(cq.data === true);
     } else { setPLines([]); setPrPays([]); setCanQuote(false); }
     if (rq.purchase_id) {
-      const { data: pr } = await supabase.from("requests").select("id,doc_no,reason,amount").eq("id", rq.purchase_id).maybeSingle();
+      const { data: pr } = await supabase.from("requests").select("id,doc_no,reason,amount,kind").eq("id", rq.purchase_id).maybeSingle();
       setPrOf((pr as typeof prOf) ?? null);
     } else setPrOf(null);
     if (rq.trip_id) {
@@ -115,6 +116,7 @@ export default function RequestDetail() {
   const isMoney = r.kind === "thanh_toan" || r.kind === "tam_ung";
   const isLoa = r.kind === "loa";
   const isBuy = r.kind === "mua_hang";
+  const isPo = r.kind === "don_mua_hang";
   const prPaid = prPays.filter((x) => x.status === "da_duyet" || x.status === "hoan_tat").reduce((a, x) => a + Number(x.amount), 0);
   const prPending = prPays.filter((x) => x.status === "cho_duyet").reduce((a, x) => a + Number(x.amount), 0);
   const noun = isLoa ? "tờ trình" : "đề nghị";
@@ -125,7 +127,7 @@ export default function RequestDetail() {
   const editable = isEditableStatus(r.status);                       // không đang trong quá trình duyệt
   const canEdit = isLoa ? loaCanEdit : mine && editable;
   const canDelete = (mine || isManager) && editable;
-  const editUrl = isLoa ? `/van-phong/loa/${r.id}/sua` : `/van-phong/${r.id}/sua`;
+  const editUrl = isLoa ? `/van-phong/loa/${r.id}/sua` : isPo ? `/van-phong/don-mua-hang/${r.id}/sua` : `/van-phong/${r.id}/sua`;
   // Tệp tờ trình: sửa được tới khi duyệt xong (khớp storage_path_ok)
   const loaFiles = isLoa && r.status !== "da_duyet" && (mine || loaCanEdit || (isManager && r.status !== "nhap"));
   const sentAt = loa?.submitted_at ?? r.created_at;
@@ -205,9 +207,9 @@ export default function RequestDetail() {
             <span className="rq-ico" aria-hidden="true">{KIND_ICON[r.kind]}</span>
             <span className={`rq-pill ${r.status}`}>{statusLabel(r)}</span>
           </div>
-          <h2 className="num">{isMoney || isBuy ? vnd(r.amount) : summary(r)}</h2>
-          {isBuy ? <p style={{ margin: 0, fontWeight: 600 }}>{r.doc_no ? `${r.doc_no} · ` : ""}{r.reason}</p> : null}
-          {(isMoney || isBuy) && r.amount ? <p className="muted" style={{ margin: 0, fontSize: 13 }}>{vndWords(r.amount)}</p> : null}
+          <h2 className="num">{isMoney || isBuy || isPo ? vnd(r.amount) : summary(r)}</h2>
+          {isBuy || isPo ? <p style={{ margin: 0, fontWeight: 600 }}>{r.doc_no ? `${r.doc_no} · ` : ""}{r.reason}</p> : null}
+          {(isMoney || isBuy || isPo) && r.amount ? <p className="muted" style={{ margin: 0, fontSize: 13 }}>{vndWords(r.amount)}</p> : null}
           {isLoa ? <p style={{ margin: 0, fontWeight: 600 }}>{r.doc_no ? `${r.doc_no} · ` : ""}{r.reason}</p> : null}
           <p className="muted" style={{ margin: 0 }}>{requester?.full_name ?? "—"} · {isLoa ? (loa?.submitted_at ? `trình ${clock(loa.submitted_at)}` : `lập ${clock(r.created_at)}`) : `gửi ${clock(r.created_at)}`}</p>
         </section>
@@ -254,8 +256,9 @@ export default function RequestDetail() {
             {r.payee ? (<><dt>Nhà cung cấp đề xuất</dt><dd>{r.payee}</dd></>) : null}
             {r.loa_no ? (<><dt>LOA tham khảo</dt><dd className="num">{r.loa_id ? <Link to={`/van-phong/${r.loa_id}`}>{r.loa_no}</Link> : r.loa_no}</dd></>) : null}
           </>) : null}
-          {r.kind === "thanh_toan" && prOf ? (<><dt>Đề nghị mua hàng</dt><dd><Link to={`/van-phong/${prOf.id}`}>{prOf.doc_no ?? "MH"} · {prOf.reason}</Link> <span className="muted num">({vnd(prOf.amount)})</span></dd></>) : null}
-          {(isMoney || isBuy) && proj ? (<><dt>Dự án</dt><dd><Link to={`/du-an/${proj.id}`}>{proj.code} · {proj.name}</Link>{proj.item ? ` · ${proj.item}` : ""}</dd></>) : null}
+          {isPo && r.doc_no ? (<><dt>Số đơn</dt><dd className="num">{r.doc_no}{r.doc_date ? ` · ${fullDate(r.doc_date)}` : ""}</dd></>) : null}
+          {r.kind === "thanh_toan" && prOf ? (<><dt>{prOf.kind === "don_mua_hang" ? "Đơn mua hàng" : "Đề nghị mua hàng"}</dt><dd><Link to={`/van-phong/${prOf.id}`}>{prOf.doc_no ?? "MH"} · {prOf.reason}</Link> <span className="muted num">({vnd(prOf.amount)})</span></dd></>) : null}
+          {(isMoney || isBuy || isPo) && proj ? (<><dt>Dự án</dt><dd><Link to={`/du-an/${proj.id}`}>{proj.code} · {proj.name}</Link>{proj.item ? ` · ${proj.item}` : ""}</dd></>) : null}
           {isMoney && tripOf ? (<><dt>Chuyến công tác</dt><dd><Link to={`/van-phong/${tripOf.id}`}>{tripOf.doc_no ? `${tripOf.doc_no} · ` : ""}{tripOf.location} ({fullDate(tripOf.actual_start ?? tripOf.start_date)})</Link></dd></>) : null}
           {isMoney ? (<>
             {r.doc_no ? (<><dt>Số chứng từ</dt><dd className="num">{r.doc_no}{r.doc_date ? ` · ${fullDate(r.doc_date)}` : ""}</dd></>) : null}
@@ -268,7 +271,7 @@ export default function RequestDetail() {
             {r.contact_name || r.contact_code ? (<><dt>Liên hệ</dt><dd>{[r.contact_name, r.contact_code].filter(Boolean).join(" · ")}</dd></>) : null}
             <dt>Hình thức</dt><dd>{r.pay_method ? PAY_METHOD[r.pay_method] : r.bank_info ? "Chuyển khoản" : "Tiền mặt"}{r.bank_info ? ` — ${r.bank_info}` : ""}</dd>
           </>) : null}
-          <dt>{isMoney ? "Nội dung" : isBuy || r.kind === "cong_tac" ? "Mục đích" : r.kind === "ra_ngoai" ? "Công việc" : "Lý do"}</dt><dd className="desc">{r.reason}</dd>
+          <dt>{isMoney || isPo ? "Nội dung" : isBuy || r.kind === "cong_tac" ? "Mục đích" : r.kind === "ra_ngoai" ? "Công việc" : "Lý do"}</dt><dd className="desc">{r.reason}</dd>
           {building ? (<><dt>Toà nhà</dt><dd>{building.code} · {building.name}{r.expense_category ? ` · khoản chi: ${r.expense_category}` : ""}</dd></>) : null}
           {r.handover_to ? (<><dt>Bàn giao cho</dt><dd>{name(r.handover_to)}</dd></>) : null}
           {r.contact_phone ? (<><dt>SĐT liên hệ</dt><dd className="num">{r.contact_phone}</dd></>) : null}
@@ -276,6 +279,7 @@ export default function RequestDetail() {
         )}
 
         {isMoney ? <LinkedExpenses requestId={r.id} /> : null}
+        {isPo ? <PurchaseOrderPanel r={r} onChanged={load} /> : null}
 
         {isTrip && trip ? (
           <>
@@ -295,7 +299,8 @@ export default function RequestDetail() {
               hint="Báo giá, hình ảnh mẫu hàng (ảnh hoặc PDF, tối đa 10 MB mỗi tệp)."
               canUpload={isManager || canQuote || (mine && (r.status === "cho_duyet" || editable))}
               canDelete={isManager || canQuote || (mine && editable)} />
-            {((r.status === "da_duyet" || r.status === "hoan_tat") && (!r.buy_stage || r.buy_stage === "da_chot")) || prPays.length ? (
+            <BuyOrders r={r} />
+            {prPays.length ? (
               <>
                 <div className="section-title">Thanh toán theo đề nghị mua hàng này</div>
                 <div className="card stack" style={{ gap: 8 }}>
@@ -311,9 +316,6 @@ export default function RequestDetail() {
                       ))}
                     </ul>
                   ) : <p className="muted" style={{ margin: 0 }}>Chưa có đề nghị thanh toán nào tham chiếu.</p>}
-                  {r.status === "da_duyet" || r.status === "hoan_tat" ? (
-                    <Link className="btn secondary sm" style={{ justifySelf: "start" }} to={`/van-phong/moi/thanh_toan?mh=${r.id}`}>Lập đề nghị thanh toán theo đề nghị này</Link>
-                  ) : null}
                 </div>
               </>
             ) : null}

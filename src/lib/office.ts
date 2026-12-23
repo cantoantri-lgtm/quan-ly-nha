@@ -5,7 +5,7 @@ import { supabase } from "./supabase";
 import { listFiles, removeFile } from "./files";
 import { useCallback, useEffect, useState } from "react";
 
-export type ReqKind = "nghi_phep" | "ra_ngoai" | "cong_tac" | "loa" | "mua_hang" | "thanh_toan" | "tam_ung";
+export type ReqKind = "nghi_phep" | "ra_ngoai" | "cong_tac" | "loa" | "mua_hang" | "don_mua_hang" | "thanh_toan" | "tam_ung";
 /** Khoá luồng duyệt (không phải loại phiếu): mua_hang_gia = bước Duyệt NCC & giá của đề nghị mua hàng (SQL 108) */
 export type FlowKind = ReqKind | "mua_hang_gia";
 /** Giai đoạn đề nghị mua hàng (SQL 108). null = phiếu cũ trước khi có bước báo giá */
@@ -78,7 +78,19 @@ export type Req = {
   buy_quote_id?: string | null;
   buy_reason?: string | null;         // lý do chọn NCC / thiếu báo giá
   buy_round?: number;
+  /** Đơn mua hàng (SQL 183) */
+  po_receiver_id?: string | null;
+  po_deliver_on?: string | null;
+  po_address?: string | null;
+  po_terms?: string | null;
+  po_vat_rate?: number | null;
+  po_state?: PoState | null;
+  po_received_on?: string | null;
+  po_close_note?: string | null;
 };
+/** Trạng thái giao hàng của đơn mua hàng đã duyệt (SQL 183) */
+export type PoState = "cho_giao" | "dang_giao" | "da_nhan" | "da_dong";
+export const PO_STATE_LABEL: Record<PoState, string> = { cho_giao: "Chờ giao hàng", dang_giao: "Đang giao (nhận một phần)", da_nhan: "Đã nhận đủ", da_dong: "Đã đóng đơn" };
 
 export type ReqLine = {
   id?: string; request_id?: string; line_no: number;
@@ -109,7 +121,8 @@ export const FLOW_TEXT: Record<ReqKind, string> = {
   loa: "Người lập → Leader → Trưởng phòng → Kế toán → Giám đốc",
   thanh_toan: "Người đề nghị → Leader → Trưởng phòng → Kế toán → Giám đốc",
   tam_ung: "Người đề nghị → Leader → Trưởng phòng → Kế toán → Giám đốc",
-  mua_hang: "Duyệt nhu cầu: Leader → Trưởng phòng · Mua hàng lấy báo giá, chọn NCC · Duyệt NCC & giá: Kế toán → Giám đốc",
+  mua_hang: "Người đề nghị → Leader → Trưởng phòng → chờ nhân viên mua hàng lập đơn",
+  don_mua_hang: "Nhân viên mua hàng lập đơn → Trưởng phòng duyệt → người nhận nghiệm thu",
 };
 export const PAY_TYPE: Record<string, string> = {
   nha_cung_cap: "Thanh toán nhà cung cấp", hoan_ung: "Hoàn ứng", chi_phi_van_hanh: "Chi phí vận hành",
@@ -148,6 +161,7 @@ export function kindLabel(r: Pick<Req, "kind" | "sub_type">): string {
     case "thanh_toan": return "Đề nghị thanh toán";
     case "tam_ung": return "Đề nghị tạm ứng";
     case "mua_hang": return "Đề nghị mua hàng";
+    case "don_mua_hang": return "Đơn mua hàng";
   }
 }
 
@@ -155,7 +169,9 @@ export const BUY_STAGE_LABEL: Record<BuyStage, string> = {
   nhu_cau: "Duyệt nhu cầu", bao_gia: "Lấy báo giá", duyet_gia: "Duyệt NCC & giá", da_chot: "Đã chốt NCC & giá",
 };
 
-export function statusLabel(r: Pick<Req, "kind" | "status"> & { buy_stage?: BuyStage | null }): string {
+export function statusLabel(r: Pick<Req, "kind" | "status"> & { buy_stage?: BuyStage | null; po_state?: PoState | null }): string {
+  if (r.kind === "don_mua_hang" && (r.status === "da_duyet" || r.status === "hoan_tat") && r.po_state) return PO_STATE_LABEL[r.po_state];
+  if (r.kind === "mua_hang" && r.buy_stage === "da_chot" && r.status === "da_duyet") return "Đã duyệt · chờ đặt hàng";
   if (r.kind === "mua_hang" && r.buy_stage) {
     if (r.status === "cho_duyet") return r.buy_stage === "duyet_gia" ? "Chờ duyệt NCC & giá" : "Chờ duyệt nhu cầu";
     if (r.status === "da_duyet") return r.buy_stage === "bao_gia" ? "Chờ báo giá" : r.buy_stage === "da_chot" ? "Đã chốt NCC & giá" : "Đã duyệt";

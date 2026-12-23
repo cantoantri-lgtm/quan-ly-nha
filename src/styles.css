@@ -302,6 +302,7 @@ textarea.input { min-height: 84px; resize: vertical; line-height: 1.45; }
 .role-pill { font-size: 12px; font-weight: 700; border-radius: 6px; padding: 2px 8px; }
 .role-pill.quan_ly { background: var(--cream); color: #7A5418; }
 .role-pill.giam_sat { background: var(--s-doing-bg); color: var(--s-doing); }
+.role-pill.nha_thau { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
 .role-pill.nhan_vien { background: var(--s-todo-bg); color: var(--s-todo); }
 .role-pill.cong_tac_vien { background: var(--s-done-bg, var(--s-todo-bg)); color: var(--s-done, var(--s-todo)); }
 .locked { opacity: .55; }

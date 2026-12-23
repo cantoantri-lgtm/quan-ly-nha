@@ -15,6 +15,7 @@ export const KIND_ICON: Record<ReqKind, JSX.Element> = {
   cong_tac: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18" /></svg>,
   loa: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" /><path d="M14 3v5h5M9 13h6M9 17h3" /><path d="m14.5 17.5 1.5 1.5 3-3.5" /></svg>,
   mua_hang: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6.2" /><circle cx="10" cy="20" r="1.3" /><circle cx="17" cy="20" r="1.3" /></svg>,
+  don_mua_hang: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5V8Z" /><path d="m3 8 9 5 9-5M12 13v8" /></svg>,
   thanh_toan: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z" /><path d="M9 8h6M9 12h6M9 16h3" /></svg>,
   tam_ung: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2.5" /><path d="M6 12h.01M18 12h.01" /></svg>,
 };
@@ -138,10 +139,23 @@ export default function Office() {
               </span>
             </Link>
           ))}
+          <Link to="/van-phong/ds/don_mua_hang" className="kind-tile k-mua_hang">
+            <span className="rq-ico">{KIND_ICON.don_mua_hang}</span>
+            <span className="kt-label">Đơn mua hàng</span>
+            <span className="kt-hint">
+              {waiting.don_mua_hang ? <b style={{ color: "var(--danger)" }}>{waiting.don_mua_hang} chờ bạn · </b> : null}
+              Đặt hàng NCC từ đề nghị đã duyệt
+            </span>
+          </Link>
+          <Link to="/nhan-hang" className="kind-tile k-mua_hang">
+            <span className="rq-ico">{Icon.check}</span>
+            <span className="kt-label">Nhận hàng</span>
+            <span className="kt-hint">Xác nhận số lượng hàng giao tới công trường</span>
+          </Link>
           <Link to="/van-phong/nha-cung-cap" className="kind-tile k-mua_hang">
             <span className="rq-ico">{KIND_ICON.mua_hang}</span>
             <span className="kt-label">Nhà cung cấp</span>
-            <span className="kt-hint">Danh bạ NCC dùng khi báo giá, thanh toán</span>
+            <span className="kt-hint">Danh bạ NCC dùng khi đặt hàng, thanh toán</span>
           </Link>
           {isManager || isApprover ? (
             <Link to="/to-chuc" className="kind-tile k-thanh_toan">

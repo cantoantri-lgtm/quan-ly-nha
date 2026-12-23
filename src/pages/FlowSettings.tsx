@@ -22,7 +22,7 @@ const AUTO_HINT: Record<string, string> = {
 };
 /** Loại luồng: đề nghị mua hàng có 2 luồng (duyệt nhu cầu, duyệt NCC & giá, SQL 108) */
 const FLOW_KINDS: { kind: FlowKind; label: string }[] = KINDS.flatMap((k) => k.kind === "mua_hang"
-  ? [{ kind: "mua_hang" as FlowKind, label: "Mua hàng · Duyệt nhu cầu" }, { kind: "mua_hang_gia" as FlowKind, label: "Mua hàng · Duyệt NCC & giá" }]
+  ? [{ kind: "mua_hang" as FlowKind, label: "Đề nghị mua hàng" }, { kind: "don_mua_hang" as FlowKind, label: "Đơn mua hàng" }]
   : [{ kind: k.kind as FlowKind, label: k.label }]);
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");

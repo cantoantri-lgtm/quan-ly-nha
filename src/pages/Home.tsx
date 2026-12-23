@@ -33,7 +33,7 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [kind, setKind] = useState<ReqKind | "">("");
-  const [phase, setPhase] = useState<"" | "duyet" | "chi">("");
+  const [phase, setPhase] = useState<"" | "duyet" | "chi" | "dat_hang" | "nhan_hang">("");
   const [pos, setPos] = useState<Record<string, string>>({});
   const [decide, setDecide] = useState<{ req: Req; mode: DecideMode } | null>(null);
   const [fixN, setFixN] = useState(0);
@@ -106,6 +106,8 @@ export default function Home() {
                 <option value="">Tất cả trạng thái</option>
                 <option value="duyet">Chờ duyệt</option>
                 <option value="chi">Chờ chi tiền</option>
+                <option value="dat_hang">Chờ đặt hàng</option>
+                <option value="nhan_hang">Chờ nhận hàng</option>
               </select>
             </div>
             <div className="tiles" role="group" aria-label="Lọc theo nghiệp vụ">
@@ -130,9 +132,9 @@ export default function Home() {
                         <tr key={r.id}>
                           <td data-label="Nghiệp vụ"><span className={`kcell k-${r.kind}`}><span className="rq-ico">{KIND_ICON[r.kind]}</span>{kindLabel(r)}</span></td>
                           <td data-label="Phiếu"><div className="t1 num">{ddmmyyyy(r.doc_date ?? r.created_at)}</div><div className="t2 num">{r.doc_no ?? ""}</div></td>
-                          <td data-label="Nội dung"><Link to={`/van-phong/${r.id}`} className="dt-link num">{summary(r)}</Link><div className="t2 clip">{r.reason}</div></td>
+                          <td data-label="Nội dung"><Link to={phases[r.id] === "nhan_hang" ? `/nhan-hang/${r.id}` : `/van-phong/${r.id}`} className="dt-link num">{summary(r)}</Link><div className="t2 clip">{r.reason}</div></td>
                           <td data-label="Người đề nghị"><div className="t1">{name(r.requester_id)}</div><div className="t2">{pos[r.requester_id] ?? ""}</div></td>
-                          <td data-label="Trạng thái"><span className={`rq-pill ${canDecide ? "cho_duyet" : "da_duyet"}`}>{canDecide ? "Chờ bạn duyệt" : "Chờ chi tiền"}</span></td>
+                          <td data-label="Trạng thái"><span className={`rq-pill ${canDecide ? "cho_duyet" : "da_duyet"}`}>{canDecide ? "Chờ bạn duyệt" : phases[r.id] === "dat_hang" ? "Chờ đặt hàng" : phases[r.id] === "nhan_hang" ? "Chờ bạn nhận hàng" : "Chờ chi tiền"}</span></td>
                           <td className="acts-cell" data-label="Thao tác">
                             <div className="acts">
                               <Link className="ico-btn" to={`/van-phong/${r.id}`} aria-label="Xem chi tiết" title="Xem chi tiết">{Icon.eye}</Link>

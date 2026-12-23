@@ -9,6 +9,7 @@ export function notifPath(entityType: string | null, entityId: string | null, is
     case "task": return entityId ? `/viec/${entityId}` : null;
     case "project": return entityId ? `/du-an/${entityId}` : null;
     case "request": return entityId ? `/van-phong/${entityId}` : null;
+    case "po_receive": return entityId ? `/nhan-hang/${entityId}` : "/nhan-hang";   // đơn mua hàng cần nhận (SQL 183)
     case "feedback": return entityId ? `/phan-anh/${entityId}` : null;
     case "customer": return isCustomer ? "/thong-tin" : entityId ? `/khach-hang/${entityId}` : null;
     case "bill": return isCustomer ? "/thanh-toan-cua-toi" : "/thu-tien-khach";

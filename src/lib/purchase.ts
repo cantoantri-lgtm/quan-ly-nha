@@ -5,12 +5,14 @@ import { friendlyError, supabase } from "./supabase";
 
 export type PLine = {
   id: string; request_id: string; line_no: number; item_name: string; spec: string | null; unit: string | null;
-  quantity: number; unit_price: number; amount: number; note: string | null;
+  quantity: number; unit_price: number; amount: number; note: string | null; src_line_id?: string | null;
 };
 export type PLineDraft = { item_name: string; spec: string; unit: string; quantity: string; unit_price: string; note: string };
+/** Đơn mua hàng đã duyệt để đề nghị thanh toán tham chiếu (purchase_pickable, SQL 183) */
 export type PurchasePick = {
   id: string; doc_no: string | null; reason: string; amount: number; requester_name: string | null; doc_date: string | null;
   building_id: string | null; project_id: string | null; project_item_id: string | null; payee: string | null; paid: number; pending: number; loa_id: string | null;
+  bank_info: string | null; tax_code: string | null; vendor_name: string | null; po_state: string | null; received_value: number;
 };
 
 export const emptyPLine = (): PLineDraft => ({ item_name: "", spec: "", unit: "", quantity: "1", unit_price: "", note: "" });
@@ -93,4 +95,59 @@ export function reasonNeeded(chosen: Quote | undefined, quotes: Quote[], cfg: Pu
     why.push(`đơn từ ${new Intl.NumberFormat("vi-VN").format(cfg.quote_threshold)} đ cần ${cfg.min_quotes} báo giá, đang có ${quotes.length}`);
   if (Number(chosen.total) > low) why.push("NCC được chọn không phải giá thấp nhất");
   return why.length ? why.join("; ") : null;
+}
+
+/* ===== Đơn mua hàng, nhận hàng (SQL 183) ===== */
+/** Dòng đơn mua hàng đang soạn: thêm dòng gốc trong đề nghị (src_line_id) và đề nghị chứa dòng đó (src_req), "" nếu thêm mới */
+export type PoLineDraft = PLineDraft & { src_line_id: string; src_req: string };
+export const emptyPoLine = (): PoLineDraft => ({ ...emptyPLine(), src_line_id: "", src_req: "" });
+export const poLineFromSrc = (l: PLine): PoLineDraft => ({ ...pFromRow(l), src_line_id: l.id, src_req: l.request_id });
+
+export type PoCandidate = {
+  id: string; doc_no: string | null; reason: string; amount: number | null; requester_name: string | null; doc_date: string | null;
+  building_id: string | null; project_id: string | null; project_item_id: string | null; place: string;
+};
+export type PoLink = {
+  id: string; kind: string; doc_no: string | null; reason: string | null; status: string; po_state: string | null;
+  amount: number | null; requester_name: string | null; can_open: boolean;
+};
+export type RecvOrder = {
+  id: string; doc_no: string | null; place: string; address: string | null; deliver_on: string | null; po_state: string | null;
+  receiver_name: string | null; buyer_name: string | null; line_count: number; approved_at: string | null; received_on: string | null;
+};
+export type RecvLine = { line_id: string; line_no: number; item_name: string; spec: string | null; unit: string | null; quantity: number; received: number; bad: number };
+export type Receipt = {
+  id: string; received_on: string; note: string | null; created_at: string; by_name: string | null;
+  lines: { line_id: string; item_name: string; unit: string | null; qty: number; bad_note: string | null }[];
+};
+
+/** VAT trên đơn: "" = giá đã gồm VAT */
+export const PO_VAT_OPTS: readonly (readonly [string, string])[] = [["incl", "Giá đã gồm VAT"], ["0", "VAT 0%"], ["5", "VAT 5%"], ["8", "VAT 8%"], ["10", "VAT 10%"]];
+export const poTotal = (lines: PoLineDraft[], vat: number | null) => Math.round(pTotal(lines) * (1 + (vat ?? 0) / 100));
+
+/** Dòng đơn khác đề nghị gốc thế nào: mô tả ngắn để người duyệt thấy, null nếu giống */
+export function poLineDiff(l: { src_line_id: string | null; item_name: string; spec: string | null; quantity: number }, src: PLine | undefined): string | null {
+  if (!l.src_line_id) return "thêm mới";
+  if (!src) return null;
+  const out: string[] = [];
+  if (l.item_name.trim() !== src.item_name.trim()) out.push(`tên gốc: ${src.item_name}`);
+  if ((l.spec ?? "").trim() !== (src.spec ?? "").trim()) out.push("đổi quy cách");
+  if (Number(l.quantity) !== Number(src.quantity)) out.push(`SL đề nghị ${String(src.quantity).replace(".", ",")}`);
+  return out.length ? out.join(", ") : null;
+}
+
+export async function savePo(a: {
+  id: string | null; vendor: string; requests: string[]; building: string | null; project: string | null; item: string | null;
+  receiver: string; deliverOn: string | null; address: string; terms: string; vat: number | null; reason: string; lines: PoLineDraft[];
+}): Promise<string> {
+  const lines = a.lines.filter(pFilled).map((l) => ({
+    item_name: l.item_name.trim(), spec: l.spec.trim(), unit: l.unit.trim(), quantity: pQty(l.quantity),
+    unit_price: parseMoney(l.unit_price) ?? 0, note: l.note.trim(), src_line_id: l.src_line_id || null,
+  }));
+  const { data, error } = await supabase.rpc("po_save", {
+    p_id: a.id, p_vendor: a.vendor, p_requests: a.requests, p_building: a.building, p_project: a.project, p_item: a.item,
+    p_receiver: a.receiver, p_deliver_on: a.deliverOn, p_address: a.address, p_terms: a.terms, p_vat: a.vat, p_reason: a.reason, p_lines: lines,
+  });
+  if (error) throw new Error(friendlyError(error));
+  return data as string;
 }

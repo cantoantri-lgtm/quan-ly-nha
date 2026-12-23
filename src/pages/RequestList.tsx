@@ -23,7 +23,8 @@ const csvCell = (v: string | number | null | undefined) => `"${String(v ?? "").r
 /** Danh sách một loại đề nghị: thẻ đếm, lọc theo tháng, tìm kiếm, bảng, Thêm / Xem / Sửa / Xoá, chi tiết phía dưới */
 export default function RequestList() {
   const { kind: kindParam } = useParams();
-  const meta = KINDS.find((k) => k.kind === kindParam);
+  // Đơn mua hàng (SQL 183) không nằm trong danh sách loại đề nghị tự lập: lập từ đề nghị mua hàng đã duyệt
+  const meta = kindParam === "don_mua_hang" ? { kind: "don_mua_hang" as ReqKind, label: "Đơn mua hàng" } : KINDS.find((k) => k.kind === kindParam);
   if (!meta) return <Navigate to="/van-phong" replace />;
   return <List kind={meta.kind} label={meta.label} />;
 }
@@ -33,14 +34,15 @@ function List({ kind, label }: { kind: ReqKind; label: string }) {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = (params.get("tab") as Tab) || "tat_ca";
-  const money = kind === "thanh_toan" || kind === "tam_ung" || kind === "mua_hang";
+  const money = kind === "thanh_toan" || kind === "tam_ung" || kind === "mua_hang" || kind === "don_mua_hang";
+  const po = kind === "don_mua_hang";
   const loa = kind === "loa";
   const trip = kind === "cong_tac";
   const noun = loa ? "tờ trình" : "đề nghị";
-  const newUrl = loa ? "/van-phong/loa/moi" : `/van-phong/moi/${kind}`;
+  const newUrl = loa ? "/van-phong/loa/moi" : po ? "/van-phong/don-mua-hang/moi" : `/van-phong/moi/${kind}`;
   const { paused } = usePausedKinds();
   const closed = paused.has(kind) && !isManager;   // tạm ngưng với nhân viên
-  const editUrl = (r: Req) => (loa ? `/van-phong/loa/${r.id}/sua` : `/van-phong/${r.id}/sua`);
+  const editUrl = (r: Req) => (loa ? `/van-phong/loa/${r.id}/sua` : po ? `/van-phong/don-mua-hang/${r.id}/sua` : `/van-phong/${r.id}/sua`);
 
   const thisMonth = todayVN().slice(0, 7);
   const [from, setFrom] = useState(thisMonth);
@@ -274,7 +276,7 @@ function List({ kind, label }: { kind: ReqKind; label: string }) {
                   {loa ? <><th>Số LOA</th><th>Ngày</th></> : money ? <><th>Số chứng từ</th><th>Ngày</th></> : trip ? <><th>Số đăng ký</th><th>Ngày gửi</th></> : <th>Ngày gửi</th>}
                   <th>{loa ? "Người trình" : "Người đề nghị"}</th>
                   {loa ? <><th>Tiêu đề</th><th className="r">Số tiền</th></>
-                    : money ? <><th>Nội dung</th><th>{kind === "mua_hang" ? "Nhà cung cấp" : "Đơn vị nhận"}</th><th className="r">Tiền đề nghị</th></>
+                    : money ? <><th>Nội dung</th><th>{kind === "mua_hang" || po ? "Nhà cung cấp" : "Đơn vị nhận"}</th><th className="r">Tiền đề nghị</th></>
                     : trip ? <><th>Người đi</th><th>Nơi công tác</th><th>Kế hoạch</th><th>Nội dung</th><th className="r">Dự trù</th><th>Thực tế</th><th className="r">Chi phí TT</th><th>Nhân sự XN</th></>
                     : <><th>Thời gian</th><th>Lý do</th></>}
                   <th>Trạng thái</th><th>Đang chờ</th>

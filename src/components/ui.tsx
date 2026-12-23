@@ -174,8 +174,12 @@ export type AppItem = { to: string; label: string; icon: JSX.Element; n?: number
 
 /** Nhóm chức năng theo vai trò: dùng cho bảng Apps (điện thoại) và thanh menu xổ xuống (PC). Quyền thật vẫn chặn ở CSDL. */
 export function useMenuGroups(): { title: string; menu: string; items: AppItem[] }[] {
-  const { unread, pendingApprovals, isManager, isAccountant, isApprover, isCollaborator, isCustomer, isFlowAdmin, can, isPermEditor } = useSession();
-  const apps: AppItem[] = isCustomer ? [
+  const { unread, pendingApprovals, isManager, isAccountant, isApprover, isCollaborator, isCustomer, isContractor, isFlowAdmin, can, isPermEditor } = useSession();
+  const apps: AppItem[] = isContractor ? [
+    { to: "/nhan-hang", label: "Nhận hàng", icon: Icon.check },
+    { to: "/thong-bao", label: "Thông báo", icon: Icon.bell, n: unread },
+    { to: "/tai-khoan", label: "Tài khoản", icon: Icon.user },
+  ] : isCustomer ? [
     { to: "/phong-trong", label: "Phòng trống", icon: Icon.building },
     { to: "/ban-do", label: "Bản đồ toà nhà", icon: Icon.map },
     { to: "/thong-tin", label: "Thông tin", icon: Icon.user },
@@ -189,7 +193,7 @@ export function useMenuGroups(): { title: string; menu: string; items: AppItem[]
     { to: "/tai-khoan", label: "Tài khoản", icon: Icon.user },
   ] : [];
   // Nhân viên: gom theo nhóm. Quyền hiện / ẩn giữ như cũ (CSDL vẫn là nơi chặn quyền thật).
-  return isCustomer || isCollaborator ? [{ title: "", menu: "Chức năng", items: apps }] : [
+  return isCustomer || isCollaborator || isContractor ? [{ title: "", menu: "Chức năng", items: apps }] : [
     { title: "Quản trị", menu: "Quản trị", items: [
       ...(can("ho_so_ns") || can("tai_khoan") ? [{ to: "/nhan-su", label: "Nhân sự", icon: Icon.user }] : []),
       ...(can("so_do") || isApprover ? [{ to: "/to-chuc", label: "Sơ đồ công ty", icon: Icon.org }] : []),
@@ -218,6 +222,7 @@ export function useMenuGroups(): { title: string; menu: string; items: AppItem[]
     ] },
     { title: "Văn phòng số", menu: "Văn phòng số", items: [
       { to: "/van-phong", label: "Văn phòng số", icon: Icon.office, n: pendingApprovals },
+      { to: "/nhan-hang", label: "Nhận hàng", icon: Icon.check },
       { to: "/viec", label: "Công việc", icon: Icon.tasks },
       { to: "/cham-cong", label: "Chấm công", icon: Icon.tasks },
       { to: "/du-an", label: "Dự án", icon: Icon.chart },
@@ -233,7 +238,7 @@ const isDark = () => (document.documentElement.dataset.theme ?? (matchMedia("(pr
 
 /** Thanh trên toàn app: logo (bấm về trang chủ), tên công ty, nút Apps, thông báo, chế độ tối, tài khoản */
 export function AppHeader() {
-  const { profile, unread, isCollaborator, isCustomer, isManager } = useSession();
+  const { profile, unread, isCollaborator, isCustomer, isContractor, isManager } = useSession();
   const [open, setOpen] = useState(false);
   const [dark, setDark] = useState(isDark());
   const loc = useLocation();
@@ -263,7 +268,7 @@ export function AppHeader() {
 
   return (
     <header className="apphead">
-      <Link to={isCustomer ? "/thong-tin" : isCollaborator ? "/ban-do" : "/"} className="ah-logo" aria-label="Về trang chủ Next Vision"><img src="/logo-next-vision-ngang.svg" alt="Next Vision" /></Link>
+      <Link to={isContractor ? "/nhan-hang" : isCustomer ? "/thong-tin" : isCollaborator ? "/ban-do" : "/"} className="ah-logo" aria-label="Về trang chủ Next Vision"><img src="/logo-next-vision-ngang.svg" alt="Next Vision" /></Link>
       <div className="ah-co"><b>NEXT VISION</b><small>Giao việc & quản lý nhà cho thuê</small></div>
       <nav className="ah-menu" aria-label="Menu chức năng">
         {groups.filter((g) => g.items.length).map((g) => {
@@ -291,7 +296,7 @@ export function AppHeader() {
         <button type="button" className="ah-btn apps" aria-expanded={open} aria-haspopup="true" aria-label="Chức năng" onClick={() => setOpen((o) => !o)}>
           {Icon.grid}<span className="ah-tip">Apps</span>
         </button>
-        {isCollaborator ? null : <Link to={isCustomer ? "/thong-tin" : "/"} className="ah-btn ah-home" aria-label="Trang chủ">{Icon.home}<span className="ah-tip">Trang chủ</span></Link>}
+        {isCollaborator ? null : <Link to={isContractor ? "/nhan-hang" : isCustomer ? "/thong-tin" : "/"} className="ah-btn ah-home" aria-label="Trang chủ">{Icon.home}<span className="ah-tip">Trang chủ</span></Link>}
         {isManager ? (
           <button type="button" className="ah-btn ah-ai" aria-label="Hỏi trợ lý báo cáo AI" onClick={() => openAiPanel()}>
             {Icon.spark}<span className="ah-tip">Hỏi AI</span>
@@ -346,7 +351,21 @@ export function TopBar({ title, back, action }: { title: string; back?: boolean 
 }
 
 export function BottomNav() {
-  const { unread, isManager, pendingApprovals, isCollaborator, isCustomer } = useSession();
+  const { unread, isManager, pendingApprovals, isCollaborator, isCustomer, isContractor } = useSession();
+  if (isContractor) {
+    return (
+      <nav className="bottomnav" aria-label="Điều hướng chính">
+        <div className="inner">
+          <NavLink to="/nhan-hang">{Icon.check}<span>Nhận hàng</span></NavLink>
+          <NavLink to="/thong-bao">
+            {Icon.bell}<span>Thông báo</span>
+            {unread > 0 ? <span className="badge num">{unread > 99 ? "99+" : unread}</span> : null}
+          </NavLink>
+          <NavLink to="/tai-khoan">{Icon.user}<span>Tài khoản</span></NavLink>
+        </div>
+      </nav>
+    );
+  }
   if (isCustomer) {
     return (
       <nav className="bottomnav" aria-label="Điều hướng chính">

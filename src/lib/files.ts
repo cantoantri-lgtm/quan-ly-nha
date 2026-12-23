@@ -24,10 +24,11 @@ export type FileOwner =
   | { kind: "anh_loai_phong"; buildingId: string; roomTypeId: string }
   | { kind: "anh_toa"; buildingId: string }
   | { kind: "ho_so_toa"; buildingId: string }   // GPKD, hợp đồng thuê toà (riêng tư)
-  | { kind: "dinh_kem_de_nghi"; requestId: string }
+  | { kind: "dinh_kem_de_nghi"; requestId: string; prefix?: "nhan-hang-" }   // prefix: ảnh nhận hàng của đơn mua hàng (SQL 183)
   | { kind: "hien_trang"; buildingId: string; contractId: string }   // ảnh hiện trạng lúc nhận phòng, mã chủ = hợp đồng (SQL 130)
   | { kind: "tra_phong"; buildingId: string; contractId: string };   // ảnh hiện trạng lúc trả phòng + biên bản quyết toán (SQL 135)
 
+const filePrefix = (o: FileOwner) => (o.kind === "dinh_kem_de_nghi" && o.prefix ? o.prefix : "");
 const ownerFolder = (o: FileOwner) => (o.kind === "dinh_kem_de_nghi" ? o.requestId : o.kind === "hien_trang" || o.kind === "tra_phong" ? o.contractId : o.buildingId);
 const ownerColumn = (o: FileOwner): Record<string, string> =>
   o.kind === "cccd" ? { tenant_id: o.tenantId } : o.kind === "hop_dong" || o.kind === "hien_trang" || o.kind === "tra_phong" ? { contract_id: o.contractId }
@@ -146,7 +147,7 @@ async function r2Delete(paths: string[]): Promise<void> {
 
 async function uploadR2(owner: FileOwner, raw: File, file: File, extra: { label?: string; is_cover?: boolean }): Promise<StoredFile> {
   const ext = file.type === "application/pdf" ? "pdf" : file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
-  const path = `${FOLDER[owner.kind]}/${ownerFolder(owner)}/${crypto.randomUUID()}.${ext}`;
+  const path = `${FOLDER[owner.kind]}/${ownerFolder(owner)}/${filePrefix(owner)}${crypto.randomUUID()}.${ext}`;
   const thumb = await makeThumb(file);
   const tPath = thumbPath(path);
   const items = [{ path, contentType: file.type }, ...(thumb ? [{ path: tPath, contentType: "image/jpeg" }] : [])];
@@ -172,7 +173,7 @@ async function uploadR2(owner: FileOwner, raw: File, file: File, extra: { label?
 
 async function uploadSupabase(owner: FileOwner, raw: File, file: File, extra: { label?: string; is_cover?: boolean }): Promise<StoredFile> {
   const ext = file.type === "application/pdf" ? "pdf" : file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
-  const path = `${FOLDER[owner.kind]}/${ownerFolder(owner)}/${crypto.randomUUID()}.${ext}`;
+  const path = `${FOLDER[owner.kind]}/${ownerFolder(owner)}/${filePrefix(owner)}${crypto.randomUUID()}.${ext}`;
   const up = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false });
   if (up.error) throw new Error(/row-level security|not authorized|policy/i.test(up.error.message) ? "Bạn không có quyền tải tệp này lên." : up.error.message);
   const { data, error } = await supabase.from("files").insert({
