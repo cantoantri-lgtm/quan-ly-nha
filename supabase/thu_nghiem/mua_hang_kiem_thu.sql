@@ -154,8 +154,8 @@ begin
   set local role authenticated;
   select pk.received_value into amt from public.purchase_pickable() pk where pk.id = po;
   if amt is distinct from round((12 * 18000 + 2 * 10000) * 1.08) then raise exception 'KQ HỎNG 5a: giá trị đã nhận đạt sai (đang %)', amt; end if;
-  insert into public.requests (kind, reason, amount, pay_method, pay_type, purchase_id, building_id, start_date)
-  values ('thanh_toan', 'Trả NCC thử', 100000, 'chuyen_khoan', 'nha_cung_cap', po, b1, current_date);
+  insert into public.requests (kind, reason, amount, pay_method, pay_type, purchase_id, building_id, start_date, payee, bank_info)
+  values ('thanh_toan', 'Trả NCC thử', 100000, 'chuyen_khoan', 'nha_cung_cap', po, b1, current_date, 'NCC thử', '0011 · VCB · NCC THU');
   reset role;
   r := r || ' · 5 ok';
 
@@ -168,9 +168,11 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', rq, 'role', 'authenticated')::text, true);
   set local role authenticated;
   begin
-    insert into public.requests (kind, reason, amount, pay_method, pay_type, purchase_id, start_date) values ('thanh_toan', 'Trả trước', 1000, 'chuyen_khoan', 'nha_cung_cap', po2, current_date);
+    insert into public.requests (kind, reason, amount, pay_method, pay_type, purchase_id, start_date, payee, bank_info) values ('thanh_toan', 'Trả trước', 1000, 'chuyen_khoan', 'nha_cung_cap', po2, current_date, 'NCC thử', '0011 · VCB · NCC THU');
     raise exception 'KQ HỎNG 6a: thanh toán tham chiếu được đơn chưa duyệt';
-  exception when others then e := sqlerrm; if e like 'KQ%' then raise; end if; end;
+  exception when others then e := sqlerrm; if e like 'KQ%' then raise; end if;
+    if e not like '%đã duyệt%' then raise exception 'KQ HỎNG 6a2: chặn sai lý do: %', e; end if;
+  end;
   reset role;
   for n in 1..4 loop
     select coalesce((select s.approver_id from public.request_steps s where s.request_id = po2 and s.status = 'cho' order by step_no limit 1), q) into who;
