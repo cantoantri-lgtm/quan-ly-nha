@@ -18,6 +18,7 @@ import { groupColorKey, type RoomType } from "../lib/roomTypes";
 import "../rooms.css";
 import RoomUtilities from "./RoomUtilities";
 import RoomElec from "../components/RoomElec";
+import { ddmmyy, ddmmyyyy, leaseLeft, leaseMonths } from "../lib/dates";
 import LeaseWizard from "../components/LeaseWizard";
 import CheckoutWizard from "../components/CheckoutWizard";
 import RoomLease from "../components/RoomLease";
@@ -85,11 +86,18 @@ export default function BuildingDetail() {
     load();
   }
 
+  // Hợp đồng hiệu lực theo phòng: hiện thời gian thuê và hạn hết hợp đồng trên thẻ phòng
+  const [leases, setLeases] = useState<Record<string, { start_date: string; end_date: string }>>({});
   const load = useCallback(async () => {
-    const [r, t] = await Promise.all([
+    const [r, t, c] = await Promise.all([
       supabase.from("rooms").select("*").eq("building_id", id!),
       supabase.from("room_types").select("*").eq("building_id", id!).order("sort").order("name"),
+      supabase.from("contracts").select("room_id,start_date,end_date").eq("building_id", id!).eq("status", "hieu_luc"),
     ]);
+    const lm: Record<string, { start_date: string; end_date: string }> = {};
+    ((c.data as { room_id: string; start_date: string; end_date: string | null }[]) ?? [])
+      .forEach((x) => { if (x.end_date) lm[x.room_id] = { start_date: x.start_date, end_date: x.end_date }; });
+    setLeases(lm);
     setRooms(((r.data as Room[]) ?? []).sort((a, b) => (a.floor ?? 0) - (b.floor ?? 0) || naturalCompare(a.code, b.code)));
     setTypes((t.data as RoomType[]) ?? []);
     setLoading(false);
@@ -238,15 +246,16 @@ export default function BuildingDetail() {
               ) : <span className="muted small num">{list.length} phòng</span>}
             </div>
             <div className="room-grid">
-              {list.map((r) => (
-                <button key={r.id} className={`room st-${r.status}${r.room_type_id && colorOf[r.room_type_id] ? ` gc-${colorOf[r.room_type_id]}` : ""}${picked.has(r.id) ? " picked" : ""}`} aria-pressed={selecting ? picked.has(r.id) : undefined}
-                  onClick={() => (selecting ? togglePick([r.id]) : setEditing(r))} aria-label={`Phòng ${r.code}, ${ROOM_STATUS[r.status]}`}>
+              {list.map((r) => { const ls = r.status === "dang_o" ? leases[r.id] : undefined; const left = ls ? leaseLeft(ls.end_date) : null; return (
+                <button key={r.id} title={ls ? `Hợp đồng ${ddmmyyyy(ls.start_date)} – ${ddmmyyyy(ls.end_date)} (${leaseMonths(ls.start_date, ls.end_date)} tháng)` : undefined} className={`room st-${r.status}${r.room_type_id && colorOf[r.room_type_id] ? ` gc-${colorOf[r.room_type_id]}` : ""}${picked.has(r.id) ? " picked" : ""}`} aria-pressed={selecting ? picked.has(r.id) : undefined}
+                  onClick={() => (selecting ? togglePick([r.id]) : setEditing(r))} aria-label={`Phòng ${r.code}, ${ROOM_STATUS[r.status]}${ls && left ? `, hợp đồng ${ddmmyyyy(ls.start_date)} đến ${ddmmyyyy(ls.end_date)}, ${left.text.toLowerCase()}` : ""}`}>
                   <span className="rc">{r.code}</span>
                   <span className="rp num">{vndShort(r.list_price)}{r.rent_mode === "dem" ? "/đêm" : ""}</span>
                   <span className="rs">{r.room_type || "Chưa phân loại"}</span>
-                  <span className="rst">{r.status === "dang_o" ? "Đang thuê" : r.status === "trong" && canEdit && !selecting && !/^home\b/i.test(r.note ?? "") ? `Trống · ${r.rent_mode === "dem" ? "nhận khách" : "cho thuê"} ›` : ROOM_STATUS[r.status]}</span>
+                  {ls ? <span className="rd num"><span>{ddmmyy(ls.start_date)} –</span> <span>{ddmmyy(ls.end_date)}</span></span> : null}
+                  <span className={`rst${left?.tone ? ` ${left.tone}` : ""}`}>{left ? left.text : r.status === "dang_o" ? "Đang thuê" : r.status === "trong" && canEdit && !selecting && !/^home\b/i.test(r.note ?? "") ? `Trống · ${r.rent_mode === "dem" ? "nhận khách" : "cho thuê"} ›` : ROOM_STATUS[r.status]}</span>
                 </button>
-              ))}
+              ); })}
             </div>
           </section>
         ))}
@@ -363,10 +372,11 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
 
   // Phòng đã có hợp đồng hiệu lực chưa? (null = đang kiểm tra)
   const [hasContract, setHasContract] = useState<boolean | null>(isNew ? false : null);
+  const [term, setTerm] = useState<{ start_date: string; end_date: string | null } | null>(null);
   useEffect(() => {
     if (isNew) return;
-    supabase.from("contracts").select("id").eq("room_id", room.id!).eq("status", "hieu_luc").limit(1)
-      .then(({ data }) => setHasContract(!!data?.length));
+    supabase.from("contracts").select("id,start_date,end_date").eq("room_id", room.id!).eq("status", "hieu_luc").limit(1)
+      .then(({ data }) => { setHasContract(!!data?.length); setTerm((data?.[0] as { start_date: string; end_date: string | null }) ?? null); });
   }, [isNew, room.id]);
 
   // Phòng thuê tháng chưa có hợp đồng mà chọn "Đang cho thuê" → mở bảng "Cho thuê phòng" (phòng chuyển khi đã thu đủ tiền)
@@ -459,6 +469,9 @@ function RoomSheet({ room, building, canManage, canEdit, types, onClose, onSaved
           {isNew && status === "dang_o" ? <small className="muted">Lưu phòng trước, rồi mở lại phòng để nhập khách đang ở, CCCD / hộ chiếu và hợp đồng.</small> : null}
           {canEdit && !isNew && mode === "thang" && hasContract === false && !isHome && room.status !== "dang_o"
             ? <small className="muted">Chọn "Đang cho thuê" để mở bảng Cho thuê phòng. Phòng chuyển khi khách trả đủ tiền cọc và tiền phòng.</small> : null}
+          {!isNew && term?.end_date ? (() => { const lf = leaseLeft(term.end_date); return (
+            <small className={`lease-term${lf.tone ? ` ${lf.tone}` : ""}`}>Hợp đồng {ddmmyyyy(term.start_date)} – {ddmmyyyy(term.end_date)} ({leaseMonths(term.start_date, term.end_date)} tháng) · {lf.text.toLowerCase()}</small>
+          ); })() : null}
           {!isNew && room.status === "dang_o" && hasContract
             ? <small className="muted">{canEdit ? 'Khách trả phòng: chọn "Trống" để mở bảng Trả phòng (chụp hiện trạng, số điện, biên bản, quyết toán cọc).' : "Khách trả phòng: báo sale phụ trách toà, Giám sát hoặc Quản lý làm thủ tục trả phòng."}</small> : null}
           {canEdit && !isNew && isHome && mode === "thang" && room.status !== "dang_o" && hasContract === false ? (

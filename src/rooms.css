@@ -29,6 +29,14 @@
 .room.st-trong .rst { color: var(--s-done); }
 .room.st-dang_o .rst { color: var(--s-block); }
 .room.st-giu_cho .rst { color: var(--today); }
+/* Thời gian thuê, hạn hợp đồng (phòng đang thuê) */
+.room .rd { font-size: 11px; color: var(--muted); line-height: 1.3; display: flex; flex-wrap: wrap; column-gap: 3px; }
+.room .rd span { white-space: nowrap; }
+.room .rst.soon, .lease-term.soon { color: var(--today); }
+.room .rst.late, .lease-term.late { color: var(--late); }
+.room:has(.rst.soon) { box-shadow: inset 0 -3px 0 var(--today); }
+.room:has(.rst.late) { box-shadow: inset 0 -3px 0 var(--late); }
+.lease-term { font-weight: 600; color: var(--ink); }
 .room:hover { border-color: var(--brand); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); padding: 4px 2px; }
 .legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }

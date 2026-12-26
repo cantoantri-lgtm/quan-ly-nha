@@ -21,6 +21,26 @@ export function ddmmyyyy(iso: string | null | undefined): string {
   return `${d}/${m}/${y}`;
 }
 
+export function ddmmyy(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.slice(0, 10).split("-");
+  return `${d}/${m}/${y.slice(2)}`;
+}
+
+/** Thời hạn hợp đồng còn lại tính đến hôm nay (giờ VN): "Còn 5 tháng" / "Còn 12 ngày" (sắp hết) / "Quá hạn 3 ngày" */
+export function leaseLeft(endISO: string): { text: string; tone: "" | "soon" | "late"; days: number } {
+  const d = daysBetween(todayVN(), endISO.slice(0, 10));
+  if (d < 0) return { text: `Quá hạn ${-d} ngày`, tone: "late", days: d };
+  if (d === 0) return { text: "Hết hạn hôm nay", tone: "soon", days: d };
+  if (d <= 30) return { text: `Còn ${d} ngày`, tone: "soon", days: d };
+  return { text: `Còn ${Math.round(d / 30.44)} tháng`, tone: "", days: d };
+}
+
+/** Số tháng của hợp đồng từ ngày bắt đầu đến hết ngày kết thúc (làm tròn) */
+export function leaseMonths(startISO: string, endISO: string): number {
+  return Math.max(0, Math.round((daysBetween(startISO.slice(0, 10), endISO.slice(0, 10)) + 1) / 30.44));
+}
+
 const DOW = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 export function dow(iso: string): string {
   return DOW[new Date(iso.slice(0, 10) + "T00:00:00Z").getUTCDay()];
