@@ -54,10 +54,14 @@ export async function exportCashbook(b: { id: string; code: string; name: string
     if (c.lines?.length) c.lines.forEach((l) => add(thu, billCat(l.label), Number(l.amount)));
     else add(thu, BILL_CAT[c.kind] ?? "Khác", Number(c.amount));
   }
-  // thu khác (SQL 099): mỗi khoản một dòng theo tên khoản; khoản thuộc nhóm Thuê đêm / Tiền cọc gộp vào dòng đó (danh mục SQL 181)
+  // thu khác (SQL 099): mỗi khoản một dòng theo tên khoản; khoản thuộc nhóm Thuê đêm / Tiền cọc gộp vào dòng đó (danh mục SQL 181);
+  // "Tiền điện" / "Tiền nước" gộp vào dòng Điện / Nước như sổ thu chi (SQL 184)
   const catalog = await loadCatalog();
   const rowOf = (name: string) => {
-    const g = catalog.find((c) => c.kind === "thu_khac" && c.name.toLowerCase() === name.trim().toLowerCase())?.report_group;
+    const k = name.trim().toLowerCase();
+    if (k === "tiền điện" || k === "điện") return "Điện";
+    if (k === "tiền nước" || k === "nước") return "Nước";
+    const g = catalog.find((c) => c.kind === "thu_khac" && c.name.toLowerCase() === k)?.report_group;
     return g === "dem" ? "Thuê đêm" : g === "coc" ? "Tiền cọc" : name;
   };
   others.forEach((x) => add(thu, rowOf(x.category), x.amount));
