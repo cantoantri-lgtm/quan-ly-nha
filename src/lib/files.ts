@@ -36,9 +36,21 @@ const ownerColumn = (o: FileOwner): Record<string, string> =>
 
 export const MAX_BYTES = 10 * 1024 * 1024;
 const THUMB_EDGE = 480;
+// Nén ảnh trước khi tải lên: cạnh dài 1600px, JPEG 72%; ảnh còn trên 300 KB thì nén lại ở 60%.
+// Đủ rõ để đọc chữ CCCD, hợp đồng, số đồng hồ; nhẹ hơn mức cũ (1800px, 82–85%) khoảng 40%.
+const PHOTO_EDGE = 1600, PHOTO_Q = 0.72, PHOTO_Q_LOW = 0.6, PHOTO_TARGET = 300 * 1024;
 
-/** Vẽ ảnh về JPEG với cạnh dài tối đa `maxEdge` */
-async function renderJpeg(file: Blob, maxEdge: number, quality: number): Promise<Blob | null> {
+const canvasJpeg = (c: HTMLCanvasElement, q: number) => new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", q));
+/** JPEG từ canvas theo mức nén chuẩn của app */
+async function encodePhoto(c: HTMLCanvasElement): Promise<Blob | null> {
+  const b = await canvasJpeg(c, PHOTO_Q);
+  if (!b || b.size <= PHOTO_TARGET) return b;
+  const low = await canvasJpeg(c, PHOTO_Q_LOW);
+  return low && low.size < b.size ? low : b;
+}
+
+/** Vẽ ảnh lên canvas với cạnh dài tối đa `maxEdge` */
+async function drawScaled(file: Blob, maxEdge: number): Promise<HTMLCanvasElement> {
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
   const scale = Math.min(1, maxEdge / Math.max(bmp.width, bmp.height));
   const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
@@ -46,15 +58,20 @@ async function renderJpeg(file: Blob, maxEdge: number, quality: number): Promise
   canvas.width = w; canvas.height = h;
   canvas.getContext("2d")!.drawImage(bmp, 0, 0, w, h);
   bmp.close?.();
-  return new Promise((res) => canvas.toBlob(res, "image/jpeg", quality));
+  return canvas;
 }
 
-/** Thu nhỏ ảnh chụp từ điện thoại (thường 3–8 MB) xuống cạnh dài 1800px, JPEG 0,82. PDF giữ nguyên. */
+/** Vẽ ảnh về JPEG với cạnh dài tối đa `maxEdge` */
+async function renderJpeg(file: Blob, maxEdge: number, quality: number): Promise<Blob | null> {
+  return canvasJpeg(await drawScaled(file, maxEdge), quality);
+}
+
+/** Thu nhỏ ảnh chụp từ điện thoại (thường 3–8 MB) theo mức nén chuẩn (cạnh dài 1600px, JPEG 72%). PDF giữ nguyên. */
 export async function prepareFile(file: File): Promise<File> {
   if (file.type === "application/pdf") return file;
   if (!file.type.startsWith("image/")) throw new Error("Chỉ nhận ảnh (JPG, PNG, WebP) hoặc PDF.");
   try {
-    const blob = await renderJpeg(file, 1800, 0.82);
+    const blob = await encodePhoto(await drawScaled(file, PHOTO_EDGE));
     if (blob && blob.size < file.size) return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
   } catch { /* trình duyệt không đọc được định dạng (VD HEIC) → gửi nguyên bản nếu đủ nhẹ */ }
   if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error("Định dạng ảnh này chưa hỗ trợ. Hãy chụp lại ở chế độ JPG hoặc chụp ảnh màn hình.");
@@ -96,10 +113,10 @@ export function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<
 
 const stampTime = (d: Date) => d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour12: false, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-/** Vẽ dải chữ "ngày giờ · vị trí" ở đáy ảnh và trả JPEG (cạnh dài tối đa 1800px). Dấu nằm trong chính ảnh nên không bỏ đi được. */
+/** Vẽ dải chữ "ngày giờ · vị trí" ở đáy ảnh và trả JPEG (cạnh dài tối đa 1600px, mức nén chuẩn). Dấu nằm trong chính ảnh nên không bỏ đi được. */
 export async function stampPhoto(raw: File, geo: Geo, at: Date = new Date()): Promise<File> {
   const bmp = await createImageBitmap(raw, { imageOrientation: "from-image" });
-  const scale = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+  const scale = Math.min(1, PHOTO_EDGE / Math.max(bmp.width, bmp.height));
   const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
   const canvas = document.createElement("canvas");
   canvas.width = w; canvas.height = h;
@@ -118,7 +135,7 @@ export async function stampPhoto(raw: File, geo: Geo, at: Date = new Date()): Pr
   ctx.font = `600 ${fs}px system-ui, -apple-system, "Segoe UI", sans-serif`;
   ctx.textBaseline = "top";
   lines.forEach((t, i) => ctx.fillText(t, pad, h - boxH + pad + i * fs * 1.25, w - pad * 2));
-  const blob: Blob | null = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.85));
+  const blob = await encodePhoto(canvas);
   if (!blob) throw new Error("Không xử lý được ảnh.");
   return new File([blob], raw.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
 }
@@ -329,7 +346,7 @@ export function attachmentUrls(list: FeedbackAttachment[], size: "thumb" | "full
 }
 
 // ---------- Ảnh đồng hồ điện nước của khách (dong-ho/<mã khách>/...) ----------
-export type MeterPhoto = { path: string; store: "r2" | "supabase"; thumb: boolean; mime: string; base64: string; geo: Geo; takenAt: string };
+export type MeterPhoto = { path: string; store: "r2" | "supabase"; thumb: boolean; geo: Geo; takenAt: string };
 
 /** Thu nhỏ ảnh, tải lên kho (R2, dự phòng Supabase) và trả lại thông tin ảnh để lưu kèm số đồng hồ. Quyền do Postgres quyết định. */
 export async function uploadMeterPhoto(customerId: string, raw: File): Promise<MeterPhoto> {
@@ -367,16 +384,7 @@ export async function uploadMeterPhoto(customerId: string, raw: File): Promise<M
       : /abort|timeout|máy chủ chưa phản hồi/i.test(up.error.message) ? "Mạng yếu, gửi ảnh quá 2 phút chưa xong. Kiểm tra mạng rồi chụp lại."
       : /Failed to fetch|NetworkError|Load failed/i.test(up.error.message) ? "Mất kết nối mạng khi gửi ảnh. Kiểm tra mạng rồi chụp lại." : up.error.message);
   }
-  // Ảnh nhỏ (cạnh dài 1280px) để gửi đọc số, nhẹ hơn ảnh gốc
-  const small = await withTimeout(renderJpeg(file, 1280, 0.8), 20_000, "").catch(() => null);
-  const blob: Blob = small ?? file;
-  const base64: string = await new Promise((res, rej) => {
-    const fr = new FileReader();
-    fr.onload = () => res(String(fr.result).split(",")[1] ?? "");
-    fr.onerror = () => rej(fr.error);
-    fr.readAsDataURL(blob);
-  });
-  return { path, store, thumb: thumbOk, mime: small ? "image/jpeg" : file.type, base64, geo, takenAt: takenAt.toISOString() };
+  return { path, store, thumb: thumbOk, geo, takenAt: takenAt.toISOString() };
 }
 
 export type MeterReading = {
