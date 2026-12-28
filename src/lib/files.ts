@@ -76,11 +76,21 @@ export type Geo = { lat: number; lng: number; accuracy: number } | null;
 export function getGeo(timeoutMs = 10000): Promise<Geo> {
   return new Promise((res) => {
     if (typeof navigator === "undefined" || !navigator.geolocation) { res(null); return; }
+    // Hạn chờ riêng: trình duyệt trong Zalo / Facebook có khi không hiện hộp hỏi quyền vị trí và không bao giờ trả lời
+    const hard = setTimeout(() => res(null), timeoutMs + 5000);
     navigator.geolocation.getCurrentPosition(
-      (p) => res({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) }),
-      () => res(null),
+      (p) => { clearTimeout(hard); res({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) }); },
+      () => { clearTimeout(hard); res(null); },
       { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 30000 },
     );
+  });
+}
+
+/** Chờ việc `p` tối đa `ms`; quá hạn thì báo lỗi `msg` (để màn hình không quay mãi "Đang xử lý") */
+export function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
+  return new Promise<T>((res, rej) => {
+    const t = setTimeout(() => rej(new Error(msg)), ms);
+    p.then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); });
   });
 }
 
@@ -325,9 +335,10 @@ export type MeterPhoto = { path: string; store: "r2" | "supabase"; thumb: boolea
 export async function uploadMeterPhoto(customerId: string, raw: File): Promise<MeterPhoto> {
   if (!raw.type.startsWith("image/")) throw new Error("Chỉ nhận ảnh.");
   const geo = await getGeo();
-  if (!geo) throw new Error("Không lấy được vị trí. Hãy cho phép định vị (GPS) cho trang web rồi chụp lại.");
+  if (!geo) throw new Error("Không lấy được vị trí. Bật định vị (GPS) và cho phép trang web dùng vị trí rồi chụp lại. Nếu đang mở app trong Zalo / Facebook, hãy mở bằng Safari hoặc Chrome.");
   const takenAt = new Date();
-  const file = await stampPhoto(raw, geo, takenAt);
+  const file = await withTimeout(stampPhoto(raw, geo, takenAt), 30_000,
+    "Máy xử lý ảnh quá lâu. Đóng bớt ứng dụng khác hoặc mở app bằng Safari / Chrome rồi chụp lại.");
   if (file.size > MAX_BYTES) throw new Error("Ảnh lớn hơn 10 MB.");
   const ext = "jpg";
   const path = `dong-ho/${customerId}/${crypto.randomUUID()}.${ext}`;
@@ -352,10 +363,12 @@ export async function uploadMeterPhoto(customerId: string, raw: File): Promise<M
   }
   if (store === "supabase") {
     const up = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false });
-    if (up.error) throw new Error(/row-level security|not authorized|policy/i.test(up.error.message) ? "Bạn không có quyền tải ảnh này lên." : up.error.message);
+    if (up.error) throw new Error(/row-level security|not authorized|policy/i.test(up.error.message) ? "Bạn không có quyền tải ảnh này lên."
+      : /abort|timeout|máy chủ chưa phản hồi/i.test(up.error.message) ? "Mạng yếu, gửi ảnh quá 2 phút chưa xong. Kiểm tra mạng rồi chụp lại."
+      : /Failed to fetch|NetworkError|Load failed/i.test(up.error.message) ? "Mất kết nối mạng khi gửi ảnh. Kiểm tra mạng rồi chụp lại." : up.error.message);
   }
   // Ảnh nhỏ (cạnh dài 1280px) để gửi đọc số, nhẹ hơn ảnh gốc
-  const small = await renderJpeg(file, 1280, 0.8).catch(() => null);
+  const small = await withTimeout(renderJpeg(file, 1280, 0.8), 20_000, "").catch(() => null);
   const blob: Blob = small ?? file;
   const base64: string = await new Promise((res, rej) => {
     const fr = new FileReader();
