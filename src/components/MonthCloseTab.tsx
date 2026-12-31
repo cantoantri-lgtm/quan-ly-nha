@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { friendlyError } from "../lib/supabase";
-import { ddmmyyyy, mmyyyy, todayVN } from "../lib/dates";
+import { ddmmyyyy, invoicePeriodVN, mmyyyy } from "../lib/dates";
 import { vnd } from "../lib/money";
 import { saveWorkbook } from "../lib/xlsx";
 import { groupByBuilding, loadMonthClose, mcIs, MC_KEYS, MC_LABEL, notClosedWhy, type MCKey, type MCRow } from "../lib/monthClose";
@@ -13,7 +13,8 @@ const n0 = (x: number | null | undefined) => Number(x ?? 0);
 
 /** Báo cáo chốt tháng: hợp đồng, CCCD, ghi điện, chốt tiền nhà, thu tiền theo toà và theo phòng. */
 export default function MonthCloseTab() {
-  const thisMonth = todayVN().slice(0, 7);
+  // Tháng tiền nhà đang làm: từ ngày 30 là tháng sau (hoá đơn lập sớm, SQL 186)
+  const thisMonth = invoicePeriodVN().slice(0, 7);
   const [month, setMonth] = useState(thisMonth);
   const [rows, setRows] = useState<MCRow[] | null>(null);
   const [err, setErr] = useState<string | null>(null);

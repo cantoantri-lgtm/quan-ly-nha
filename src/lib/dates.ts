@@ -21,6 +21,15 @@ export function ddmmyyyy(iso: string | null | undefined): string {
   return `${d}/${m}/${y}`;
 }
 
+/** Tháng tiền nhà đang làm (SQL 186 invoice_period): từ ngày 30 (tháng ngắn hơn: ngày cuối tháng) là tháng sau. Dạng YYYY-MM-01 */
+export function invoicePeriodVN(): string {
+  const t = todayVN(); const y = Number(t.slice(0, 4)), m = Number(t.slice(5, 7)), d = Number(t.slice(8, 10));
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const next = d >= 30 || d === last;
+  const dt = new Date(Date.UTC(y, m - 1 + (next ? 1 : 0), 1));
+  return dt.toISOString().slice(0, 10);
+}
+
 export function ddmmyy(iso: string | null | undefined): string {
   if (!iso) return "";
   const [y, m, d] = iso.slice(0, 10).split("-");

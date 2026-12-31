@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { friendlyError, supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
-import { ddmm, todayVN, type DateRange } from "../lib/dates";
+import { ddmm, todayVN, type DateRange, invoicePeriodVN } from "../lib/dates";
 import { naturalCompare, paidViaLabel, parseMoney, vnd } from "../lib/money";
 import { Combo, Empty, Sheet, TopBar, copyText } from "../components/ui";
 import PayQR from "../components/PayQR";
@@ -48,7 +48,8 @@ export default function Invoices({ buildingId, embedded, range }: { buildingId?:
   // Quyền "Quản lý phòng trọ" mức Sửa (SQL 150): kế toán bỏ đánh dấu đã thu, sửa phiếu thu sale ghi sai
   const canFix = isManager || can("phong_tro", 2);
   const building = buildings.find((b) => b.id === id);
-  const [period0, setPeriod] = useState(() => monthKey(new Date(todayVN() + "T00:00:00")));
+  // Từ ngày 30 mở sẵn tháng sau: hoá đơn tháng sau đã lập (SQL 186)
+  const [period0, setPeriod] = useState(() => invoicePeriodVN());
   const period = range ? range.to.slice(0, 8) + "01" : period0;   // tháng dùng cho nút tạo hoá đơn
   const [list, setList] = useState<Invoice[]>([]);
   const [bank, setBank] = useState<PaySettings | null>(null);
@@ -127,7 +128,7 @@ export default function Invoices({ buildingId, embedded, range }: { buildingId?:
         {isManager ? <p className="muted small" style={{ margin: 0 }}>Hoá đơn gồm tiền phòng tháng này, điện và nước tháng trước, phí dịch vụ, phí xe. Nhập số điện phòng xong thì bấm lại nút này để cập nhật các hoá đơn chưa thu.</p> : null}
 
         {loading ? <div className="loading">Đang tải…</div> : shown.length === 0 ? (
-          <Empty title="Chưa có hoá đơn">Hoá đơn tự tạo vào ngày 1 hằng tháng cho các hợp đồng đang hiệu lực. <Link to={`/toa/${building.id}/hop-dong`}>Xem hợp đồng</Link></Empty>
+          <Empty title="Chưa có hoá đơn">Hoá đơn tháng sau tự lập từ ngày 30 (tháng 2: ngày cuối tháng) cho các hợp đồng đang hiệu lực. <Link to={`/toa/${building.id}/hop-dong`}>Xem hợp đồng</Link></Empty>
         ) : (
           <div className="card dn-grid cash-grid">
             <table>

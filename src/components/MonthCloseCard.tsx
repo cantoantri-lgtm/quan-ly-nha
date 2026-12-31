@@ -17,7 +17,7 @@ export function mcLink(buildingId: string, k: MCKey, r?: MCRow): string {
   return `/toa/${buildingId}/hoa-don`;
 }
 
-/** Trang chủ: việc chốt tháng theo toà. Ghi điện ngày 28 đến cuối tháng, thu tiền nhà ngày 1 đến ngày 3. */
+/** Trang chủ: việc chốt tháng theo toà. Ghi điện ngày 28 đến cuối tháng, hoá đơn tháng sau lập từ ngày 30, thu tiền đến ngày 3. */
 export default function MonthCloseCard() {
   const [rows, setRows] = useState<MCRow[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -39,7 +39,9 @@ export default function MonthCloseCard() {
   if (rows === null && !err) return null;
   if (!err && rows && rows.length === 0) return null;   // không phụ trách toà nào có phòng thuê tháng
   const meterP = rows?.[0]?.meter_period, rentP = rows?.[0]?.rent_period;
-  const hint = day >= 28 ? `Kỳ ghi điện tháng ${meterP ? mmyyyy(meterP) : ""}: ghi số đồng hồ từ ngày 28 đến cuối tháng.`
+  const early = rentP != null && rentP.slice(0, 7) > todayVN().slice(0, 7);   // đã sang tháng tiền nhà sau (từ ngày 30)
+  const hint = early ? `Hoá đơn tháng ${mmyyyy(rentP)} đã lập: gửi khách, thu đến ngày 3. Phòng ghi điện trễ: ghi xong hoá đơn tự cập nhật.`
+    : day >= 28 ? `Kỳ ghi điện tháng ${meterP ? mmyyyy(meterP) : ""}: ghi số đồng hồ từ ngày 28, trước ngày 30 (ngày lập hoá đơn tháng sau).`
     : day <= 3 ? `Kỳ thu tiền nhà tháng ${rentP ? mmyyyy(rentP) : ""}: thu từ ngày 1 đến ngày 3.`
     : `Tiền nhà tháng ${rentP ? mmyyyy(rentP) : ""}, số điện tháng ${meterP ? mmyyyy(meterP) : ""}.`;
   const list = groups.filter((g) => g.count[key] > 0);

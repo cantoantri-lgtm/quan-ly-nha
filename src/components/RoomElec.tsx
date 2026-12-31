@@ -145,7 +145,7 @@ export default function RoomElec({ buildingId, roomId, roomCode }: { buildingId:
         </>
       ) : null}
       {err ? <div className="error-box" role="alert">{err}</div> : null}
-      <p className="muted small" style={{ margin: 0 }}>Ghi đồng hồ từ ngày 28 đến cuối tháng; số tính vào hoá đơn ngày 1 tháng sau. Số đầu kỳ tự lấy từ số cuối kỳ tháng trước.</p>
+      <p className="muted small" style={{ margin: 0 }}>Ghi đồng hồ từ ngày 28, trước ngày 30; số tính vào hoá đơn tháng sau (lập từ ngày 30). Số đầu kỳ tự lấy từ số cuối kỳ tháng trước.</p>
     </section>
   );
 }

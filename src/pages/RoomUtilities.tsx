@@ -199,7 +199,7 @@ export default function RoomUtilities({ buildingId, embedded }: { buildingId?: s
         {canEdit ? <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(ev) => pick(ev.target.files?.[0])} /> : null}
         <p className="muted small" style={{ margin: 0 }}>
           Mỗi phòng phải chụp ảnh đồng hồ mới lưu được số; app ghi giờ, vị trí lên ảnh để lưu. Số cuối kỳ nhập bằng tay.
-          Ghi đồng hồ từ ngày 28 đến cuối tháng; số này tính vào hoá đơn ngày 1 tháng sau. Số đầu kỳ tự lấy từ số cuối kỳ tháng trước. Phòng chưa có số tháng trước (phòng mới, khách mới vào) thì nhập cả số đầu kỳ (số lúc khách vào ở) và số cuối kỳ. Thay đồng hồ thì báo Giám sát hoặc Quản lý sửa số đầu kỳ. Hoá đơn tháng sau đã lập mà chưa thu sẽ tự tính lại tiền điện. Tiền điện = (số cuối kỳ − số đầu kỳ) × giá điện.
+          Ghi đồng hồ từ ngày 28, trước ngày 30; số này tính vào hoá đơn tháng sau (app tự lập từ ngày 30, tháng 2 là ngày cuối tháng). Số đầu kỳ tự lấy từ số cuối kỳ tháng trước. Phòng chưa có số tháng trước (phòng mới, khách mới vào) thì nhập cả số đầu kỳ (số lúc khách vào ở) và số cuối kỳ. Thay đồng hồ thì báo Giám sát hoặc Quản lý sửa số đầu kỳ. Hoá đơn tháng sau đã lập mà chưa thu sẽ tự tính lại tiền điện. Tiền điện = (số cuối kỳ − số đầu kỳ) × giá điện.
           Tiền nước = số người đang ở × giá nước/người (không ghi số nước). Số người lấy theo mục “Người ở” trong hợp đồng.
           {canEdit ? "" : " Bạn chỉ xem: sale phòng Kinh doanh phụ trách toà, Giám sát hoặc Quản lý mới ghi số."}
         </p>
